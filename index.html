@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ma cave</title>
+  <meta name="description" content="Gestion personnelle de ma cave à vin">
+  <meta name="theme-color" content="#6b1d2a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ma cave">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Ma cave</h1>
+    <button id="menu-btn" class="icon-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋮</button>
+    <div id="menu" class="menu" hidden>
+      <button id="export-btn">Exporter (sauvegarde)</button>
+      <label class="menu-item">Importer une sauvegarde
+        <input id="import-input" type="file" accept="application/json,.json" hidden>
+      </label>
+    </div>
+  </header>
+
+  <section class="stats" aria-label="Résumé">
+    <div><strong id="stat-bottles">0</strong><span>bouteilles</span></div>
+    <div><strong id="stat-refs">0</strong><span>références</span></div>
+    <div><strong id="stat-ready">0</strong><span>à boire</span></div>
+    <div><strong id="stat-value">0 €</strong><span>valeur</span></div>
+  </section>
+
+  <section class="controls">
+    <input id="search" type="search" placeholder="Rechercher (nom, domaine, appellation, notes…)" aria-label="Rechercher">
+    <div class="filters">
+      <select id="filter-color" aria-label="Couleur">
+        <option value="">Toutes couleurs</option>
+      </select>
+      <select id="filter-region" aria-label="Région">
+        <option value="">Toutes régions</option>
+      </select>
+      <select id="filter-status" aria-label="Garde">
+        <option value="">Toute garde</option>
+        <option value="ready">À boire maintenant</option>
+        <option value="wait">À garder</option>
+        <option value="past">Apogée dépassée</option>
+        <option value="unknown">Garde non renseignée</option>
+      </select>
+      <select id="sort" aria-label="Trier par">
+        <option value="name">Tri : nom</option>
+        <option value="vintage-asc">Tri : millésime (ancien → récent)</option>
+        <option value="vintage-desc">Tri : millésime (récent → ancien)</option>
+        <option value="drink">Tri : à boire en premier</option>
+        <option value="added">Tri : ajout récent</option>
+      </select>
+    </div>
+    <label class="checkbox"><input id="show-empty" type="checkbox"> Afficher les vins épuisés</label>
+  </section>
+
+  <main>
+    <ul id="list" class="list"></ul>
+    <p id="empty" class="empty" hidden></p>
+  </main>
+
+  <button id="add-btn" class="fab" aria-label="Ajouter une bouteille">＋</button>
+
+  <dialog id="dialog">
+    <form id="form" method="dialog">
+      <h2 id="form-title">Ajouter un vin</h2>
+      <input type="hidden" name="id">
+      <label>Nom / cuvée *<input name="name" required autocomplete="off"></label>
+      <label>Domaine / producteur<input name="producer" autocomplete="off" list="dl-producer"></label>
+      <div class="row">
+        <label>Appellation<input name="appellation" autocomplete="off" list="dl-appellation"></label>
+        <label>Région<input name="region" autocomplete="off" list="dl-region"></label>
+      </div>
+      <div class="row">
+        <label>Millésime<input name="vintage" type="number" inputmode="numeric" min="1800" max="2100" placeholder="ex. 2018"></label>
+        <label>Couleur<select name="color"></select></label>
+      </div>
+      <div class="row">
+        <label>Quantité<input name="quantity" type="number" inputmode="numeric" min="0" step="1" value="1"></label>
+        <label>Prix / bouteille (€)<input name="price" type="number" inputmode="decimal" min="0" step="0.01"></label>
+      </div>
+      <label>Emplacement<input name="location" autocomplete="off" list="dl-location" placeholder="ex. Casier A, rang 3"></label>
+      <fieldset class="row">
+        <legend>Période de garde</legend>
+        <label>À boire à partir de<input name="drinkFrom" type="number" inputmode="numeric" min="1800" max="2200" placeholder="année"></label>
+        <label>Jusqu'à<input name="drinkUntil" type="number" inputmode="numeric" min="1800" max="2200" placeholder="année"></label>
+      </fieldset>
+      <label>Notes de dégustation<textarea name="notes" rows="4"></textarea></label>
+      <p id="form-error" class="error" hidden></p>
+      <div class="actions">
+        <button type="button" id="delete-btn" class="danger" hidden>Supprimer</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancel-btn">Annuler</button>
+        <button type="submit" class="primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <datalist id="dl-producer"></datalist>
+  <datalist id="dl-appellation"></datalist>
+  <datalist id="dl-region"></datalist>
+  <datalist id="dl-location"></datalist>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
