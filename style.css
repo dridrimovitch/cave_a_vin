@@ -97,6 +97,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: .95rem; cursor: pointer;
 }
 .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.overview {
+  display: flex; align-items: center; gap: 12px; margin-top: 8px;
+  background: var(--card); border-radius: 16px; padding: 14px 16px;
+}
+.overview .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.overview strong { display: block; font: 600 1.35rem/1.15 var(--serif); }
+.overview span { display: block; font-size: .85rem; color: var(--muted); margin-top: 2px; }
 .chip .dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
 
 main { max-width: 820px; margin: 0 auto; padding: 0 16px; }

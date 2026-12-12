@@ -119,6 +119,7 @@ els.chips.addEventListener('click', (e) => {
   colorFilter = b.dataset.color;
   renderChips();
   render();
+  renderOverview();
 });
 
 function refreshChoices() {
@@ -190,11 +191,35 @@ function render() {
   $('#stat-ready').textContent = inStock.filter((w) => drinkStatus(w) === 'ready').reduce((s, w) => s + w.quantity, 0);
 }
 
+// Encart de synthèse affiché quand un filtre de couleur est choisi.
+const COLOR_NOUN = { rouge: 'rouge', blanc: 'blanc', rose: 'rosé', effervescent: 'effervescent', liquoreux: 'liquoreux', orange: 'orange', autre: 'autre couleur' };
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+function renderOverview() {
+  const box = $('#overview');
+  if (!colorFilter) { box.hidden = true; return; }
+  if (colorFilter === 'empty') {
+    const n = wines.filter((w) => !(w.quantity > 0)).length;
+    box.innerHTML = `<strong>${plural(n, 'vin épuisé', 'vins épuisés')}</strong><span>Touchez + pour en remettre en cave.</span>`;
+  } else {
+    const ws = wines.filter((w) => w.quantity > 0 && (w.color || 'autre') === colorFilter);
+    const bottles = ws.reduce((s, w) => s + w.quantity, 0);
+    const ready = ws.filter((w) => drinkStatus(w) === 'ready').reduce((s, w) => s + w.quantity, 0);
+    const noun = COLOR_NOUN[colorFilter] || colorLabel(colorFilter).toLowerCase();
+    const de = /^[aeiouyé]/i.test(noun) ? "d'" : 'de ';
+    box.innerHTML = `<i class="dot" style="background:${BOTTLE_COLORS[colorFilter] || BOTTLE_COLORS.autre}"></i>
+      <div><strong>${plural(bottles, 'bouteille', 'bouteilles')} ${de}${esc(noun)} dans la cave</strong>
+      <span>${plural(ws.length, 'référence', 'références')} · ${ready} à boire</span></div>`;
+  }
+  box.hidden = false;
+}
+
 function update() {
   saveWines();
   refreshChoices();
   renderChips();
   render();
+  renderOverview();
 }
 
 /* ---------- Toast avec annulation ---------- */
