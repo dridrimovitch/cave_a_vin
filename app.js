@@ -88,26 +88,41 @@ const els = {
   list: $('#list'),
   empty: $('#empty'),
   search: $('#search'),
-  color: $('#filter-color'),
-  region: $('#filter-region'),
-  status: $('#filter-status'),
-  sort: $('#sort'),
-  showEmpty: $('#show-empty'),
+  chips: $('#chips'),
   dialog: $('#dialog'),
   form: $('#form'),
 };
 
-for (const c of COLORS) {
-  els.color.add(new Option(c.label, c.value));
-  els.form.elements.color.add(new Option(c.label, c.value));
+for (const c of COLORS) els.form.elements.color.add(new Option(c.label, c.value));
+
+// Filtres : une pastille par couleur de vin, plus « Épuisés » pour retrouver les vins à 0 bouteille.
+const MAIN_COLORS = ['rouge', 'blanc', 'rose', 'effervescent', 'liquoreux'];
+let colorFilter = ''; // '' = tous, 'empty' = épuisés, sinon une couleur
+
+function renderChips() {
+  const used = new Set(wines.map((w) => w.color || 'autre'));
+  const shown = COLORS.filter((c) => MAIN_COLORS.includes(c.value) || used.has(c.value));
+  const hasEmpty = wines.some((w) => !(w.quantity > 0));
+  if (colorFilter === 'empty' && !hasEmpty) colorFilter = '';
+  const chip = (value, label, dot) =>
+    `<button type="button" class="chip" data-color="${value}" aria-pressed="${colorFilter === value}">${
+      dot ? `<i class="dot" style="background:${dot}"></i>` : ''}${esc(label)}</button>`;
+  els.chips.innerHTML =
+    chip('', 'Tous') +
+    shown.map((c) => chip(c.value, c.value === 'liquoreux' ? 'Liquoreux' : c.label, BOTTLE_COLORS[c.value])).join('') +
+    (hasEmpty ? chip('empty', 'Épuisés') : '');
 }
 
-function refreshChoices() {
-  const current = els.region.value;
-  els.region.length = 1;
-  for (const r of uniqueValues('region')) els.region.add(new Option(r, r));
-  els.region.value = [...els.region.options].some((o) => o.value === current) ? current : '';
+els.chips.addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  colorFilter = b.dataset.color;
+  renderChips();
+  render();
+  renderOverview();
+});
 
+function refreshChoices() {
   for (const [field, id] of [['producer', 'dl-producer'], ['appellation', 'dl-appellation'], ['region', 'dl-region'], ['location', 'dl-location']]) {
     $('#' + id).innerHTML = uniqueValues(field).map((v) => `<option value="${esc(v)}">`).join('');
   }
@@ -116,16 +131,13 @@ function refreshChoices() {
 function filtered() {
   const q = norm(els.search.value).trim();
   const terms = q ? q.split(/\s+/) : [];
-  const color = els.color.value;
-  const region = norm(els.region.value);
-  const status = els.status.value;
-  const showEmpty = els.showEmpty.checked;
-
   const res = wines.filter((w) => {
-    if (!showEmpty && !(w.quantity > 0)) return false;
-    if (color && w.color !== color) return false;
-    if (region && norm(w.region) !== region) return false;
-    if (status && drinkStatus(w) !== status) return false;
+    if (colorFilter === 'empty') {
+      if (w.quantity > 0) return false;
+    } else {
+      if (!(w.quantity > 0)) return false;
+      if (colorFilter && (w.color || 'autre') !== colorFilter) return false;
+    }
     if (terms.length) {
       const hay = norm([w.name, w.producer, w.appellation, w.region, w.vintage, w.location, w.notes, colorLabel(w.color)].join(' '));
       if (!terms.every((t) => hay.includes(t))) return false;
@@ -133,15 +145,7 @@ function filtered() {
     return true;
   });
 
-  const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'fr');
-  const sorters = {
-    name: byName,
-    'vintage-asc': (a, b) => (a.vintage || 9999) - (b.vintage || 9999) || byName(a, b),
-    'vintage-desc': (a, b) => (b.vintage || 0) - (a.vintage || 0) || byName(a, b),
-    drink: (a, b) => (a.drinkUntil || 9999) - (b.drinkUntil || 9999) || (a.drinkFrom || 9999) - (b.drinkFrom || 9999) || byName(a, b),
-    added: (a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''),
-  };
-  return res.sort(sorters[els.sort.value] || byName);
+  return res.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr') || (a.vintage || 0) - (b.vintage || 0));
 }
 
 function render() {
@@ -185,13 +189,40 @@ function render() {
   $('#stat-bottles').textContent = bottles;
   $('#stat-refs').textContent = inStock.length;
   $('#stat-ready').textContent = inStock.filter((w) => drinkStatus(w) === 'ready').reduce((s, w) => s + w.quantity, 0);
-  $('#stat-value').textContent = euro(inStock.reduce((s, w) => s + (w.price || 0) * w.quantity, 0));
+}
+
+// Encart de synthèse affiché quand un filtre de couleur est choisi.
+const COLOR_NOUN = {
+  rouge: ['rouge', 'rouges'], blanc: ['blanc', 'blancs'], rose: ['rosé', 'rosés'],
+  effervescent: ['effervescent', 'effervescents'], liquoreux: ['liquoreux', 'liquoreux'],
+  orange: ['orange', 'oranges'], autre: ['autre', 'autres'],
+};
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+function renderOverview() {
+  const box = $('#overview');
+  if (!colorFilter) { box.hidden = true; return; }
+  if (colorFilter === 'empty') {
+    const n = wines.filter((w) => !(w.quantity > 0)).length;
+    box.innerHTML = `<strong>${plural(n, 'vin épuisé', 'vins épuisés')}</strong><span>Touchez + pour en remettre en cave.</span>`;
+  } else {
+    const ws = wines.filter((w) => w.quantity > 0 && (w.color || 'autre') === colorFilter);
+    const bottles = ws.reduce((s, w) => s + w.quantity, 0);
+    const ready = ws.filter((w) => drinkStatus(w) === 'ready').reduce((s, w) => s + w.quantity, 0);
+    const [one, many] = COLOR_NOUN[colorFilter] || COLOR_NOUN.autre;
+    box.innerHTML = `<i class="dot" style="background:${BOTTLE_COLORS[colorFilter] || BOTTLE_COLORS.autre}"></i>
+      <div><strong>${plural(bottles, one, many)} dans la cave</strong>
+      <span>${plural(ws.length, 'référence', 'références')} · ${ready} à boire</span></div>`;
+  }
+  box.hidden = false;
 }
 
 function update() {
   saveWines();
   refreshChoices();
+  renderChips();
   render();
+  renderOverview();
 }
 
 /* ---------- Toast avec annulation ---------- */
@@ -318,9 +349,7 @@ els.list.addEventListener('keydown', (e) => {
   }
 });
 
-for (const el of [els.search, els.color, els.region, els.status, els.sort, els.showEmpty]) {
-  el.addEventListener('input', render);
-}
+els.search.addEventListener('input', render);
 
 /* ---------- Thème clair / sombre ---------- */
 
@@ -398,6 +427,7 @@ $('#import-input').addEventListener('change', async (e) => {
 /* ---------- Démarrage ---------- */
 
 refreshChoices();
+renderChips();
 render();
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
