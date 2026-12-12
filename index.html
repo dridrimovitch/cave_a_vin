@@ -34,34 +34,11 @@
     <div><strong id="stat-bottles">0</strong><span>bouteilles</span></div>
     <div><strong id="stat-refs">0</strong><span>références</span></div>
     <div><strong id="stat-ready">0</strong><span>à boire</span></div>
-    <div><strong id="stat-value">0 €</strong><span>valeur</span></div>
   </section>
 
   <section class="controls">
-    <input id="search" type="search" placeholder="Rechercher (nom, domaine, appellation, notes…)" aria-label="Rechercher">
-    <div class="filters">
-      <select id="filter-color" aria-label="Couleur">
-        <option value="">Toutes couleurs</option>
-      </select>
-      <select id="filter-region" aria-label="Région">
-        <option value="">Toutes régions</option>
-      </select>
-      <select id="filter-status" aria-label="Garde">
-        <option value="">Toute garde</option>
-        <option value="ready">À boire maintenant</option>
-        <option value="wait">À garder</option>
-        <option value="past">Apogée dépassée</option>
-        <option value="unknown">Garde non renseignée</option>
-      </select>
-      <select id="sort" aria-label="Trier par">
-        <option value="name">Tri : nom</option>
-        <option value="vintage-asc">Tri : millésime (ancien → récent)</option>
-        <option value="vintage-desc">Tri : millésime (récent → ancien)</option>
-        <option value="drink">Tri : à boire en premier</option>
-        <option value="added">Tri : ajout récent</option>
-      </select>
-    </div>
-    <label class="checkbox"><input id="show-empty" type="checkbox"> Afficher les vins épuisés</label>
+    <input id="search" type="search" placeholder="Rechercher un vin, un domaine…" aria-label="Rechercher">
+    <div id="chips" class="chips" role="group" aria-label="Filtrer par couleur"></div>
   </section>
 
   <main>
