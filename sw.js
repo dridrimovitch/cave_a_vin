@@ -1,6 +1,6 @@
 // Service worker : met l'app en cache pour qu'elle marche hors ligne.
 // Changer CACHE à chaque mise à jour des fichiers pour forcer le rechargement.
-const CACHE = 'cave-a-vin-v1';
+const CACHE = 'cave-a-vin-v2';
 const ASSETS = [
   './',
   'index.html',

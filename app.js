@@ -13,6 +13,14 @@ const COLORS = [
   { value: 'orange', label: 'Orange' },
   { value: 'autre', label: 'Autre' },
 ];
+const BOTTLE_COLORS = {
+  rouge: '#8E1B2C', blanc: '#E8D9A8', rose: '#F0A8A0', effervescent: '#F3E6C4',
+  liquoreux: '#D9A441', orange: '#E08A3C', autre: '#8a7f7a',
+};
+// Silhouette de bouteille colorée selon le type de vin (en attendant les photos d'étiquettes).
+const bottleSvg = (color) =>
+  `<svg viewBox="0 0 40 120" aria-hidden="true"><path d="M16 4h8v26c0 6 10 12 10 26v56a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V56c0-14 10-20 10-26z" fill="${BOTTLE_COLORS[color] || BOTTLE_COLORS.autre}"/><path d="M16 4h8v8h-8z" fill="#2b2523" opacity=".55"/><rect x="9" y="66" width="22" height="26" rx="2" fill="#fff" opacity=".85"/><rect x="12" y="72" width="16" height="2" fill="#2b2523" opacity=".5"/><rect x="12" y="78" width="11" height="2" fill="#2b2523" opacity=".35"/><path d="M10 60v48" stroke="#fff" stroke-opacity=".25" stroke-width="2"/></svg>`;
+const PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 const colorLabel = (v) => (COLORS.find((c) => c.value === v) || { label: '' }).label;
 
 function loadWines() {
@@ -143,12 +151,12 @@ function render() {
       const d = drinkLabel(w);
       const sub1 = [w.producer, w.appellation, w.region].filter(Boolean).map(esc).join(' · ');
       const tags = [
-        w.color ? `<span class="tag">${esc(colorLabel(w.color))}</span>` : '',
         d ? `<span class="tag ${d.cls}">${esc(d.text)}</span>` : '',
-        w.location ? `<span class="tag">📍 ${esc(w.location)}</span>` : '',
+        w.location ? `<span class="tag">${PIN_SVG}${esc(w.location)}</span>` : '',
         w.price != null ? `<span class="tag">${esc(w.price.toLocaleString('fr-FR'))} €</span>` : '',
       ].join('');
       return `<li class="card c-${esc(w.color || 'autre')}${w.quantity > 0 ? '' : ' empty-stock'}" data-id="${esc(w.id)}">
+        <div class="thumb" title="${esc(colorLabel(w.color))}">${bottleSvg(w.color)}</div>
         <div class="main" role="button" tabindex="0" aria-label="Modifier ${esc(w.name)}">
           <h3>${esc(w.name)} ${w.vintage ? `<span class="vintage">${esc(w.vintage)}</span>` : ''}</h3>
           ${sub1 ? `<div class="sub">${sub1}</div>` : ''}
@@ -298,7 +306,7 @@ els.list.addEventListener('click', (e) => {
     w.updatedAt = new Date().toISOString();
     update();
     toast(w.quantity === 0 ? `Dernière bouteille de « ${w.name} » retirée` : 'Une bouteille retirée', undo);
-  } else if (e.target.closest('.main')) {
+  } else if (e.target.closest('.main, .thumb')) {
     openForm(w);
   }
 });
@@ -313,6 +321,27 @@ els.list.addEventListener('keydown', (e) => {
 for (const el of [els.search, els.color, els.region, els.status, els.sort, els.showEmpty]) {
   el.addEventListener('input', render);
 }
+
+/* ---------- Thème clair / sombre ---------- */
+
+const THEME_KEY = 'cave-a-vin:theme';
+const themeBtn = $('#theme-btn');
+function applyTheme(t) {
+  if (t === 'light') document.documentElement.dataset.theme = 'light';
+  else delete document.documentElement.dataset.theme;
+  themeBtn.textContent = t === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair';
+  document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#FAF7F2' : '#1A1716';
+}
+let theme = 'dark';
+try { theme = localStorage.getItem(THEME_KEY) || 'dark'; } catch {}
+applyTheme(theme);
+themeBtn.addEventListener('click', () => {
+  theme = theme === 'light' ? 'dark' : 'light';
+  try { localStorage.setItem(THEME_KEY, theme); } catch {}
+  applyTheme(theme);
+  menu.hidden = true;
+  menuBtn.setAttribute('aria-expanded', 'false');
+});
 
 /* ---------- Menu : export / import ---------- */
 

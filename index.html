@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ma cave</title>
   <meta name="description" content="Gestion personnelle de ma cave à vin">
-  <meta name="theme-color" content="#6b1d2a">
+  <meta name="theme-color" content="#1A1716">
+  <script>try{if(localStorage.getItem('cave-a-vin:theme')==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500;600;700&display=swap">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -18,6 +22,7 @@
     <h1>Ma cave</h1>
     <button id="menu-btn" class="icon-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋮</button>
     <div id="menu" class="menu" hidden>
+      <button id="theme-btn">Passer en mode clair</button>
       <button id="export-btn">Exporter (sauvegarde)</button>
       <label class="menu-item">Importer une sauvegarde
         <input id="import-input" type="file" accept="application/json,.json" hidden>
