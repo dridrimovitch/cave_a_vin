@@ -320,6 +320,8 @@ $('#delete-btn').addEventListener('click', () => {
 /* ---------- Liste ---------- */
 
 $('#add-btn').addEventListener('click', () => openForm(null));
+// Barre du bas : l'onglet « Ma cave » ramène en haut de la liste.
+$('.tab.active').addEventListener('click', (e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
 els.list.addEventListener('click', (e) => {
   const card = e.target.closest('.card');
