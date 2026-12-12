@@ -192,7 +192,11 @@ function render() {
 }
 
 // Encart de synthèse affiché quand un filtre de couleur est choisi.
-const COLOR_NOUN = { rouge: 'rouge', blanc: 'blanc', rose: 'rosé', effervescent: 'effervescent', liquoreux: 'liquoreux', orange: 'orange', autre: 'autre couleur' };
+const COLOR_NOUN = {
+  rouge: ['rouge', 'rouges'], blanc: ['blanc', 'blancs'], rose: ['rosé', 'rosés'],
+  effervescent: ['effervescent', 'effervescents'], liquoreux: ['liquoreux', 'liquoreux'],
+  orange: ['orange', 'oranges'], autre: ['autre', 'autres'],
+};
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
 function renderOverview() {
@@ -205,10 +209,9 @@ function renderOverview() {
     const ws = wines.filter((w) => w.quantity > 0 && (w.color || 'autre') === colorFilter);
     const bottles = ws.reduce((s, w) => s + w.quantity, 0);
     const ready = ws.filter((w) => drinkStatus(w) === 'ready').reduce((s, w) => s + w.quantity, 0);
-    const noun = COLOR_NOUN[colorFilter] || colorLabel(colorFilter).toLowerCase();
-    const de = /^[aeiouyé]/i.test(noun) ? "d'" : 'de ';
+    const [one, many] = COLOR_NOUN[colorFilter] || COLOR_NOUN.autre;
     box.innerHTML = `<i class="dot" style="background:${BOTTLE_COLORS[colorFilter] || BOTTLE_COLORS.autre}"></i>
-      <div><strong>${plural(bottles, 'bouteille', 'bouteilles')} ${de}${esc(noun)} dans la cave</strong>
+      <div><strong>${plural(bottles, one, many)} dans la cave</strong>
       <span>${plural(ws.length, 'référence', 'références')} · ${ready} à boire</span></div>`;
   }
   box.hidden = false;
