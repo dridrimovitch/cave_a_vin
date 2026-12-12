@@ -5,6 +5,7 @@
   --field: #3A3330;
   --border: #554b46;
   --placeholder: #B5A9A2;
+  --raised: #3A3330;      /* encarts du haut et pastilles de filtre */
   --text: #F2ECE6;
   --muted: #A89C95;
   --wine: #C0475A;       /* accent : boutons, actions */
@@ -22,6 +23,7 @@
   --field: #F4EFE8;
   --border: #E7DFD6;
   --placeholder: #8a7f7a;
+  --raised: #FFFFFF;
   --text: #2B2523;
   --muted: #7A6F6A;
   --wine: #7B1E2E;
@@ -73,7 +75,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 6px 16px 0; max-width: 820px; margin: 0 auto;
 }
 .stats div {
-  background: var(--card); border-radius: 14px;
+  background: var(--raised); border-radius: 14px;
   padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
 }
 .stats strong { font-size: 1.6rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -95,7 +97,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chip {
   flex: none; display: inline-flex; align-items: center; gap: 8px;
   height: 40px; padding: 0 16px; border-radius: 999px;
-  border: 1px solid var(--border); background: transparent; color: var(--text);
+  border: 1px solid var(--border); background: var(--raised); color: var(--text);
   font-size: .95rem; cursor: pointer;
 }
 .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
