@@ -13,14 +13,6 @@ const COLORS = [
   { value: 'orange', label: 'Orange' },
   { value: 'autre', label: 'Autre' },
 ];
-const BOTTLE_COLORS = {
-  rouge: '#8E1B2C', blanc: '#E8D9A8', rose: '#F0A8A0', effervescent: '#F3E6C4',
-  liquoreux: '#D9A441', orange: '#E08A3C', autre: '#8a7f7a',
-};
-// Silhouette de bouteille colorée selon le type de vin (en attendant les photos d'étiquettes).
-const bottleSvg = (color) =>
-  `<svg viewBox="0 0 40 120" aria-hidden="true"><path d="M16 4h8v26c0 6 10 12 10 26v56a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V56c0-14 10-20 10-26z" fill="${BOTTLE_COLORS[color] || BOTTLE_COLORS.autre}"/><path d="M16 4h8v8h-8z" fill="#2b2523" opacity=".55"/><rect x="9" y="66" width="22" height="26" rx="2" fill="#fff" opacity=".85"/><rect x="12" y="72" width="16" height="2" fill="#2b2523" opacity=".5"/><rect x="12" y="78" width="11" height="2" fill="#2b2523" opacity=".35"/><path d="M10 60v48" stroke="#fff" stroke-opacity=".25" stroke-width="2"/></svg>`;
-const PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 const colorLabel = (v) => (COLORS.find((c) => c.value === v) || { label: '' }).label;
 
 function loadWines() {
@@ -82,45 +74,43 @@ function uniqueValues(field) {
   return [...map.values()].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
-/* ---------- Rendu ---------- */
+/* ---------- Tuiles ---------- */
+
+// Une tuile par couleur : fond, texte clair ou foncé, libellés.
+const COLOR_INFO = {
+  rouge: { bg: '#7E2235', dark: true, many: 'Rouges', a: 'un rouge', ask: 'un rouge', of: 'de rouge' },
+  blanc: { bg: '#DCD7A0', many: 'Blancs', a: 'un blanc', ask: 'un blanc', of: 'de blanc' },
+  rose: { bg: '#EBA9A2', many: 'Rosés', a: 'un rosé', ask: 'un rosé', of: 'de rosé' },
+  effervescent: { bg: '#F1E4C4', many: 'Effervescents', a: 'un effervescent', ask: 'des bulles', of: "d'effervescent" },
+  liquoreux: { bg: '#D69A3C', many: 'Liquoreux', a: 'un liquoreux', ask: 'un liquoreux', of: 'de liquoreux' },
+  orange: { bg: '#C9693A', dark: true, many: 'Oranges', a: 'un orange', ask: 'un orange', of: "d'orange" },
+  autre: { bg: '#A39A92', dark: true, many: 'Autres', a: 'un vin', ask: 'autre chose', of: 'autres' },
+};
+const MAIN_COLORS = ['rouge', 'blanc', 'rose', 'effervescent', 'liquoreux'];
+const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>';
+const STATUS = { ready: 'À boire', wait: 'À garder', past: 'Apogée dépassée', unknown: 'Garde non renseignée' };
+const quilles = (n) => (n > 1 ? 'quilles' : 'quille');
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+let open = '';        // couleur de la tuile ouverte ('' = accueil)
+let filter = 'all';   // all | ready | wait | empty
+let expanded = null;  // id du vin déplié
 
 const els = {
-  list: $('#list'),
-  empty: $('#empty'),
-  search: $('#search'),
-  chips: $('#chips'),
+  stack: $('#stack'),
+  counts: $('#counts'),
+  title: $('#title'),
   dialog: $('#dialog'),
   form: $('#form'),
 };
-
 for (const c of COLORS) els.form.elements.color.add(new Option(c.label, c.value));
 
-// Filtres : une pastille par couleur de vin, plus « Épuisés » pour retrouver les vins à 0 bouteille.
-const MAIN_COLORS = ['rouge', 'blanc', 'rose', 'effervescent', 'liquoreux'];
-let colorFilter = ''; // '' = tous, 'empty' = épuisés, sinon une couleur
-
-function renderChips() {
-  const used = new Set(wines.map((w) => w.color || 'autre'));
-  const shown = COLORS.filter((c) => MAIN_COLORS.includes(c.value) || used.has(c.value));
-  const hasEmpty = wines.some((w) => !(w.quantity > 0));
-  if (colorFilter === 'empty' && !hasEmpty) colorFilter = '';
-  const chip = (value, label, dot) =>
-    `<button type="button" class="chip" data-color="${value}" aria-pressed="${colorFilter === value}">${
-      dot ? `<i class="dot" style="background:${dot}"></i>` : ''}${esc(label)}</button>`;
-  els.chips.innerHTML =
-    chip('', 'Tous') +
-    shown.map((c) => chip(c.value, c.value === 'liquoreux' ? 'Liquoreux' : c.label, BOTTLE_COLORS[c.value])).join('') +
-    (hasEmpty ? chip('empty', 'Épuisés') : '');
-}
-
-els.chips.addEventListener('click', (e) => {
-  const b = e.target.closest('.chip');
-  if (!b) return;
-  colorFilter = b.dataset.color;
-  renderChips();
-  render();
-  renderOverview();
-});
+const colorOf = (w) => (COLOR_INFO[w.color] ? w.color : 'autre');
+const ofColor = (v) => wines.filter((w) => colorOf(w) === v);
+const inStock = (ws) => ws.filter((w) => w.quantity > 0);
+const sum = (ws) => ws.reduce((s, w) => s + (w.quantity || 0), 0);
+const readyCount = (ws) => sum(inStock(ws).filter((w) => drinkStatus(w) === 'ready'));
+const shownColors = () => COLORS.map((c) => c.value).filter((v) => MAIN_COLORS.includes(v) || ofColor(v).length);
 
 function refreshChoices() {
   for (const [field, id] of [['producer', 'dl-producer'], ['appellation', 'dl-appellation'], ['region', 'dl-region'], ['location', 'dl-location']]) {
@@ -128,102 +118,119 @@ function refreshChoices() {
   }
 }
 
-function filtered() {
-  const q = norm(els.search.value).trim();
-  const terms = q ? q.split(/\s+/) : [];
-  const res = wines.filter((w) => {
-    if (colorFilter === 'empty') {
-      if (w.quantity > 0) return false;
-    } else {
-      if (!(w.quantity > 0)) return false;
-      if (colorFilter && (w.color || 'autre') !== colorFilter) return false;
-    }
-    if (terms.length) {
-      const hay = norm([w.name, w.producer, w.appellation, w.region, w.vintage, w.location, w.notes, colorLabel(w.color)].join(' '));
-      if (!terms.every((t) => hay.includes(t))) return false;
-    }
-    return true;
-  });
+function render() {
+  const all = inStock(wines);
+  const info = COLOR_INFO[open];
+  els.title.innerHTML = info ? `Ce soir,<br>${esc(info.ask)}&nbsp;?` : 'Une quille<br>pour ce soir&nbsp;?';
+  const scope = info ? inStock(ofColor(open)) : all;
+  const nb = sum(scope);
+  const nr = readyCount(scope);
+  els.counts.innerHTML =
+    `<div><b>${nb}</b><span>${quilles(nb)}<br>${info ? esc(info.of) : 'en cave'}</span></div>` +
+    `<div><b>${nr}</b><span>${quilles(nr)}<br>à boire</span></div>`;
 
-  return res.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr') || (a.vintage || 0) - (b.vintage || 0));
+  els.stack.className = 'stack' + (open ? ' open' : '');
+  els.stack.innerHTML = shownColors().map((v, i) => {
+    const ci = COLOR_INFO[v];
+    const ws = ofColor(v);
+    const n = sum(inStock(ws));
+    const on = v === open;
+    return `<section class="tile${ci.dark ? ' dark' : ''}${on ? ' on' : ''}" style="--c:${ci.bg};z-index:${i + 1}">
+      <button class="head" data-open="${v}" aria-expanded="${on}" ${open && !on ? 'tabindex="-1"' : ''}>
+        <span class="t"><span class="h">${ci.many}</span><small>${n ? `${plural(n, 'quille', 'quilles')} · ${readyCount(ws)} à boire` : 'Aucune quille'}</small></span>
+        <span class="arrow">${ARROW}</span>
+      </button>
+      <div class="body">${on ? detail(v, ws) : ''}</div>
+    </section>`;
+  }).join('');
 }
 
-function render() {
-  const items = filtered();
-  els.list.innerHTML = items
-    .map((w) => {
-      const d = drinkLabel(w);
-      const sub1 = [w.producer, w.appellation, w.region].filter(Boolean).map(esc).join(' · ');
-      const tags = [
-        d ? `<span class="tag ${d.cls}">${esc(d.text)}</span>` : '',
-        w.location ? `<span class="tag">${PIN_SVG}${esc(w.location)}</span>` : '',
-        w.price != null ? `<span class="tag">${esc(w.price.toLocaleString('fr-FR'))} €</span>` : '',
-      ].join('');
-      return `<li class="card c-${esc(w.color || 'autre')}${w.quantity > 0 ? '' : ' empty-stock'}" data-id="${esc(w.id)}">
-        <div class="thumb" title="${esc(colorLabel(w.color))}">${bottleSvg(w.color)}</div>
-        <div class="main" role="button" tabindex="0" aria-label="Modifier ${esc(w.name)}">
-          <h3>${esc(w.name)} ${w.vintage ? `<span class="vintage">${esc(w.vintage)}</span>` : ''}</h3>
-          ${sub1 ? `<div class="sub">${sub1}</div>` : ''}
-          <div class="tags">${tags}</div>
-        </div>
-        <div class="qty">
-          <button data-act="inc" aria-label="Ajouter une bouteille">+</button>
-          <span class="count" aria-label="Quantité">${esc(w.quantity || 0)}</span>
-          <button data-act="dec" aria-label="Retirer une bouteille" ${w.quantity > 0 ? '' : 'disabled'}>−</button>
+const ORDER = { ready: 0, past: 0, wait: 1, unknown: 2 };
+
+function detail(v, ws) {
+  const ci = COLOR_INFO[v];
+  const stock = inStock(ws);
+  const hasEmpty = ws.some((w) => !(w.quantity > 0));
+  if (filter === 'empty' && !hasEmpty) filter = 'all';
+  const value = stock.reduce((s, w) => s + (w.price || 0) * w.quantity, 0);
+  const list = (filter === 'empty' ? ws.filter((w) => !(w.quantity > 0)) : stock.filter((w) => filter === 'all' || drinkStatus(w) === filter))
+    .sort((a, b) => ORDER[drinkStatus(a)] - ORDER[drinkStatus(b)] || (a.drinkUntil || 9999) - (b.drinkUntil || 9999) || (a.name || '').localeCompare(b.name || '', 'fr'));
+  const cols = shownColors();
+  const next = cols[(cols.indexOf(v) + 1) % cols.length];
+  const f = (k, l) => `<button data-f="${k}" aria-pressed="${filter === k}">${l}</button>`;
+  return `${value ? `<div class="value"><b>${euro(value)}</b><span>de valeur en cave</span></div>` : ''}
+    <div class="seg" role="group" aria-label="Filtrer">${f('all', 'Toutes')}${f('ready', 'À boire')}${f('wait', 'À garder')}${hasEmpty ? f('empty', 'Épuisés') : ''}</div>
+    <ul class="wines">${list.map((w) => {
+      const s = drinkStatus(w);
+      const x = expanded === w.id;
+      const q = w.quantity || 0;
+      const sub = [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
+      return `<li class="wine${x ? ' x' : ''}${q ? '' : ' out'}">
+        <button class="row" data-w="${esc(w.id)}" aria-expanded="${x}">
+          <b>${esc(w.name)} ${w.vintage ? `<span class="y">${esc(w.vintage)}</span>` : ''}</b>
+          <small><i class="dot ${s}"></i>${sub || '&nbsp;'}</small>
+          <span class="qty">${q}<i>${quilles(q)}</i></span>
+        </button>
+        <div class="more">
+          <dl>
+            <dt>Garde</dt><dd>${STATUS[s]}${w.drinkFrom || w.drinkUntil ? ` (${w.drinkFrom || '…'}–${w.drinkUntil || '…'})` : ''}</dd>
+            ${w.region ? `<dt>Région</dt><dd>${esc(w.region)}</dd>` : ''}
+            ${w.location ? `<dt>Emplacement</dt><dd>${esc(w.location)}</dd>` : ''}
+            ${w.price != null ? `<dt>Prix</dt><dd>${esc(w.price.toLocaleString('fr-FR'))} € la quille</dd>` : ''}
+            ${w.notes ? `<dt>Notes</dt><dd>${esc(w.notes)}</dd>` : ''}
+          </dl>
+          <div class="acts">
+            <button data-act="dec" data-id="${esc(w.id)}" ${q ? '' : 'disabled'}>J'en ai bu une</button>
+            <button class="alt" data-act="inc" data-id="${esc(w.id)}">+ 1 quille</button>
+            <button class="alt" data-act="edit" data-id="${esc(w.id)}">Modifier</button>
+          </div>
         </div>
       </li>`;
-    })
-    .join('');
-
-  if (!items.length) {
-    els.empty.hidden = false;
-    els.empty.textContent = wines.length
-      ? 'Aucun vin ne correspond à la recherche.'
-      : 'Votre cave est vide. Touchez ＋ pour ajouter une première bouteille.';
-  } else {
-    els.empty.hidden = true;
-  }
-
-  const inStock = wines.filter((w) => w.quantity > 0);
-  const bottles = inStock.reduce((s, w) => s + w.quantity, 0);
-  $('#stat-bottles').textContent = bottles;
-  $('#stat-refs').textContent = inStock.length;
-  $('#stat-ready').textContent = inStock.filter((w) => drinkStatus(w) === 'ready').reduce((s, w) => s + w.quantity, 0);
+    }).join('') || `<li class="empty">${stock.length ? 'Aucun vin dans ce filtre.' : 'Pas encore de quille ici.'}</li>`}</ul>
+    <div class="nav"><button data-add>+ Ajouter ${esc(ci.a)}</button>${next !== v ? `<button class="next" data-next="${next}">${COLOR_INFO[next].many} →</button>` : ''}</div>`;
 }
 
-// Encart de synthèse affiché quand un filtre de couleur est choisi.
-const COLOR_NOUN = {
-  rouge: ['rouge', 'rouges'], blanc: ['blanc', 'blancs'], rose: ['rosé', 'rosés'],
-  effervescent: ['effervescent', 'effervescents'], liquoreux: ['liquoreux', 'liquoreux'],
-  orange: ['orange', 'oranges'], autre: ['autre', 'autres'],
-};
-const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
-
-function renderOverview() {
-  const box = $('#overview');
-  if (!colorFilter) { box.hidden = true; return; }
-  if (colorFilter === 'empty') {
-    const n = wines.filter((w) => !(w.quantity > 0)).length;
-    box.innerHTML = `<strong>${plural(n, 'vin épuisé', 'vins épuisés')}</strong><span>Touchez + pour en remettre en cave.</span>`;
-  } else {
-    const ws = wines.filter((w) => w.quantity > 0 && (w.color || 'autre') === colorFilter);
-    const bottles = ws.reduce((s, w) => s + w.quantity, 0);
-    const ready = ws.filter((w) => drinkStatus(w) === 'ready').reduce((s, w) => s + w.quantity, 0);
-    const [one, many] = COLOR_NOUN[colorFilter] || COLOR_NOUN.autre;
-    box.innerHTML = `<i class="dot" style="background:${BOTTLE_COLORS[colorFilter] || BOTTLE_COLORS.autre}"></i>
-      <div><strong>${plural(bottles, one, many)} dans la cave</strong>
-      <span>${plural(ws.length, 'référence', 'références')} · ${ready} à boire</span></div>`;
-  }
-  box.hidden = false;
+function go(v) {
+  open = v === open ? '' : v;
+  filter = 'all';
+  expanded = null;
+  render();
 }
 
 function update() {
   saveWines();
   refreshChoices();
-  renderChips();
   render();
-  renderOverview();
 }
+
+els.stack.addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.open) return go(d.open);
+  if (d.next) { open = d.next; filter = 'all'; expanded = null; return render(); }
+  if ('add' in d) return openForm(null);
+  if (d.f) { filter = d.f; return render(); }
+  if (d.w) { expanded = expanded === d.w ? null : d.w; return render(); }
+  const w = wines.find((x) => x.id === d.id);
+  if (!w) return;
+  if (d.act === 'edit') return openForm(w);
+  if (d.act === 'inc') {
+    w.quantity = (w.quantity || 0) + 1;
+    w.updatedAt = new Date().toISOString();
+    update();
+  } else if (d.act === 'dec' && w.quantity > 0) {
+    const undo = snapshot();
+    w.quantity -= 1;
+    w.updatedAt = new Date().toISOString();
+    update();
+    toast(w.quantity === 0 ? `Dernière quille de « ${w.name} » bue` : `Santé ! Il en reste ${w.quantity}.`, undo);
+  }
+});
+
+$('#home-btn').addEventListener('click', () => go(''));
+$('#add-btn').addEventListener('click', () => openForm(null));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !els.dialog.open) go(''); });
 
 /* ---------- Toast avec annulation ---------- */
 
@@ -251,10 +258,10 @@ function openForm(w) {
   const f = els.form;
   f.reset();
   $('#form-error').hidden = true;
-  $('#form-title').textContent = w ? 'Modifier le vin' : 'Ajouter un vin';
+  $('#form-title').textContent = w ? 'Modifier le vin' : open ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
   $('#delete-btn').hidden = !w;
   f.elements.id.value = w ? w.id : '';
-  f.elements.color.value = 'rouge';
+  f.elements.color.value = open || 'rouge';
   if (w) {
     for (const k of [...TEXT_FIELDS, ...NUM_FIELDS]) if (w[k] != null) f.elements[k].value = w[k];
   }
@@ -300,8 +307,9 @@ els.form.addEventListener('submit', (e) => {
     wines.push({ id: newId(), ...data, createdAt: now, updatedAt: now });
   }
   els.dialog.close();
+  if (!id) { open = data.color || 'autre'; filter = 'all'; }
   update();
-  toast(id ? 'Vin modifié' : 'Vin ajouté');
+  toast(id ? 'Vin modifié' : 'Ajouté à la cave');
 });
 
 $('#cancel-btn').addEventListener('click', () => els.dialog.close());
@@ -315,63 +323,6 @@ $('#delete-btn').addEventListener('click', () => {
   els.dialog.close();
   update();
   toast(`« ${w.name} » supprimé`, undo);
-});
-
-/* ---------- Liste ---------- */
-
-$('#add-btn').addEventListener('click', () => openForm(null));
-// Barre du bas : l'onglet « Ma cave » ramène en haut de la liste.
-$('.tab.active').addEventListener('click', (e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-
-els.list.addEventListener('click', (e) => {
-  const card = e.target.closest('.card');
-  if (!card) return;
-  const w = wines.find((x) => x.id === card.dataset.id);
-  if (!w) return;
-  const act = e.target.closest('button')?.dataset.act;
-  if (act === 'inc') {
-    w.quantity = (w.quantity || 0) + 1;
-    w.updatedAt = new Date().toISOString();
-    update();
-  } else if (act === 'dec' && w.quantity > 0) {
-    const undo = snapshot();
-    w.quantity -= 1;
-    w.updatedAt = new Date().toISOString();
-    update();
-    toast(w.quantity === 0 ? `Dernière bouteille de « ${w.name} » retirée` : 'Une bouteille retirée', undo);
-  } else if (e.target.closest('.main, .thumb')) {
-    openForm(w);
-  }
-});
-
-els.list.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('main')) {
-    e.preventDefault();
-    e.target.click();
-  }
-});
-
-els.search.addEventListener('input', render);
-
-/* ---------- Thème clair / sombre ---------- */
-
-const THEME_KEY = 'cave-a-vin:theme';
-const themeBtn = $('#theme-btn');
-function applyTheme(t) {
-  if (t === 'light') document.documentElement.dataset.theme = 'light';
-  else delete document.documentElement.dataset.theme;
-  themeBtn.textContent = t === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair';
-  document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#FAF7F2' : '#1A1716';
-}
-let theme = 'dark';
-try { theme = localStorage.getItem(THEME_KEY) || 'dark'; } catch {}
-applyTheme(theme);
-themeBtn.addEventListener('click', () => {
-  theme = theme === 'light' ? 'dark' : 'light';
-  try { localStorage.setItem(THEME_KEY, theme); } catch {}
-  applyTheme(theme);
-  menu.hidden = true;
-  menuBtn.setAttribute('aria-expanded', 'false');
 });
 
 /* ---------- Menu : export / import ---------- */
@@ -429,7 +380,6 @@ $('#import-input').addEventListener('change', async (e) => {
 /* ---------- Démarrage ---------- */
 
 refreshChoices();
-renderChips();
 render();
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

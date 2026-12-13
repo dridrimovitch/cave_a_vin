@@ -5,11 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ma cave</title>
   <meta name="description" content="Gestion personnelle de ma cave à vin">
-  <meta name="theme-color" content="#1A1716">
-  <script>try{if(localStorage.getItem('cave-a-vin:theme')==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
+  <meta name="theme-color" content="#F6F1EA">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=Rammetto+One&display=swap">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -18,45 +17,33 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <h1>Ma cave</h1>
-    <button id="menu-btn" class="icon-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋮</button>
-    <div id="menu" class="menu" hidden>
-      <button id="theme-btn">Passer en mode clair</button>
-      <button id="export-btn">Exporter (sauvegarde)</button>
-      <label class="menu-item">Importer une sauvegarde
-        <input id="import-input" type="file" accept="application/json,.json" hidden>
-      </label>
-    </div>
-  </header>
+  <div class="app">
+    <header>
+      <h1 id="title">Une quille<br>pour ce soir&nbsp;?</h1>
+      <button id="menu-btn" class="icon-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋮</button>
+      <div id="menu" class="menu" hidden>
+        <button id="export-btn">Exporter (sauvegarde)</button>
+        <label class="menu-item">Importer une sauvegarde
+          <input id="import-input" type="file" accept="application/json,.json" hidden>
+        </label>
+      </div>
+    </header>
 
-  <section class="stats" aria-label="Résumé">
-    <div><strong id="stat-bottles">0</strong><span>bouteilles</span></div>
-    <div><strong id="stat-refs">0</strong><span>références</span></div>
-    <div><strong id="stat-ready">0</strong><span>à boire</span></div>
-  </section>
+    <section class="counts" id="counts" aria-live="polite"></section>
 
-  <section class="controls">
-    <input id="search" type="search" placeholder="Rechercher un vin, un domaine…" aria-label="Rechercher">
-    <div id="chips" class="chips" role="group" aria-label="Filtrer par couleur"></div>
-    <div id="overview" class="overview" aria-live="polite" hidden></div>
-  </section>
+    <div class="stack" id="stack"></div>
 
-  <main>
-    <ul id="list" class="list"></ul>
-    <p id="empty" class="empty" hidden></p>
-  </main>
-
-  <nav class="tabbar" aria-label="Menu principal">
-    <a class="tab active" href="#" aria-current="page">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5h4v5.2c0 1.3 2.5 2.6 2.5 5.8v7.5a1.5 1.5 0 0 1-1.5 1.5H9a1.5 1.5 0 0 1-1.5-1.5v-7.5c0-3.2 2.5-4.5 2.5-5.8z"/><path d="M7.5 14h9"/></svg>
-      <span>Ma cave</span>
-    </a>
-    <button id="add-btn" class="tab-add" aria-label="Ajouter une bouteille">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
-    <span class="tab tab-empty" aria-hidden="true"></span>
-  </nav>
+    <nav class="tabbar" aria-label="Menu principal">
+      <button class="tab" id="home-btn" aria-label="Ma cave">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5h4v5.2c0 1.3 2.5 2.6 2.5 5.8v7.5a1.5 1.5 0 0 1-1.5 1.5H9a1.5 1.5 0 0 1-1.5-1.5v-7.5c0-3.2 2.5-4.5 2.5-5.8z"/><path d="M7.5 14h9"/></svg>
+        <span>Ma cave</span>
+      </button>
+      <button id="add-btn" class="tab-add" aria-label="Ajouter un vin">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <span aria-hidden="true"></span>
+    </nav>
+  </div>
 
   <dialog id="dialog">
     <form id="form" method="dialog">
@@ -74,7 +61,7 @@
       </div>
       <div class="row">
         <label>Quantité<input name="quantity" type="number" inputmode="numeric" min="0" step="1" value="1"></label>
-        <label>Prix / bouteille (€)<input name="price" type="number" inputmode="decimal" min="0" step="0.01"></label>
+        <label>Prix / quille (€)<input name="price" type="number" inputmode="decimal" min="0" step="0.01"></label>
       </div>
       <label>Emplacement<input name="location" autocomplete="off" list="dl-location" placeholder="ex. Casier A, rang 3"></label>
       <fieldset class="row">
