@@ -28,7 +28,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* En-tête */
 header {
   position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
-  padding: calc(6px + env(safe-area-inset-top)) 16px 14px 22px;
+  padding: max(calc(16px + env(safe-area-inset-top)), 60px) 16px 14px 22px;
 }
 header h1 { margin: 0; font: 400 clamp(1.9rem, 8.6vw, 2.6rem)/1.05 var(--display); letter-spacing: -.01em; }
 .icon-btn {
@@ -36,7 +36,7 @@ header h1 { margin: 0; font: 400 clamp(1.9rem, 8.6vw, 2.6rem)/1.05 var(--display
   background: var(--field); border: 1px solid var(--border); font-size: 1.3rem; line-height: 1; cursor: pointer;
 }
 .menu {
-  position: absolute; right: 12px; top: calc(52px + env(safe-area-inset-top)); z-index: 30;
+  position: absolute; right: 12px; top: calc(max(calc(16px + env(safe-area-inset-top)), 60px) + 46px); z-index: 30;
   background: var(--field); border: 1px solid var(--border); border-radius: 14px;
   box-shadow: 0 10px 30px -12px rgba(43,37,35,.4); overflow: hidden; min-width: 240px;
 }
