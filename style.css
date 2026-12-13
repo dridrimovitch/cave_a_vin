@@ -55,7 +55,7 @@ header h1 { margin: 0; font: 400 clamp(1.9rem, 8.6vw, 2.6rem)/1.05 var(--display
 .counts span { font-size: .85rem; font-weight: 600; line-height: 1.2; }
 
 /* Pile de tuiles */
-.stack { display: flex; flex-direction: column; padding: 0 10px; overflow: hidden; }
+.stack { display: flex; flex-direction: column; padding: 0 10px calc(50px + env(safe-area-inset-bottom)); overflow: hidden; }
 .tile {
   --fg: #2B2523; --soft: rgba(255,255,255,.42); --line: rgba(43,37,35,.14);
   position: relative; flex: 1 1 0; min-height: 0; margin-top: -30px;
@@ -65,7 +65,9 @@ header h1 { margin: 0; font: 400 clamp(1.9rem, 8.6vw, 2.6rem)/1.05 var(--display
   display: flex; flex-direction: column; overflow: hidden;
 }
 .tile:first-child { margin-top: 0; }
-.tile:last-child { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+/* La dernière tuile passe sous la barre du bas sans prendre plus de place que les autres. */
+.tile:last-child { padding-bottom: calc(50px + env(safe-area-inset-bottom)); margin-bottom: calc(-50px - env(safe-area-inset-bottom)); }
+.tile:last-child .body { padding-bottom: 90px; }
 .tile.dark { --fg: #FBF3EC; --soft: rgba(255,255,255,.13); --line: rgba(255,255,255,.18); }
 .head {
   all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
