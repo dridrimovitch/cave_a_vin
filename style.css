@@ -159,6 +159,9 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 #form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 fieldset { border: 1px solid var(--border); border-radius: 14px; padding: 8px 12px 12px; margin: 0; }
 legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
+.grapes { display: grid; gap: 10px; }
+#grape-list { display: grid; gap: 10px; }
+.add-grape { justify-self: start; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px dashed var(--border); background: transparent; color: var(--wine); font-weight: 600; cursor: pointer; }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
 .actions .spacer { flex: 1; }
 .actions button { min-height: 46px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--field); font-weight: 600; cursor: pointer; }

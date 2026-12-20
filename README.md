@@ -12,7 +12,7 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 
 ## Fonctions (v1)
 
-- Ajouter, modifier, supprimer un vin : nom, domaine, appellation, région, millésime, couleur, quantité, emplacement, prix, période de garde (de / jusqu'à), notes de dégustation.
+- Ajouter, modifier, supprimer un vin : nom, domaine, appellation, région, cépages (autant que voulu), millésime, couleur, quantité, prix, période de garde (de / jusqu'à), notes de dégustation.
 - Boutons **+ / −** sur chaque vin pour ajouter ou retirer une bouteille, avec « Annuler » pendant 5 secondes.
 - Recherche plein texte (sans tenir compte des accents) et filtres par couleur, région et état de garde (à boire, à garder, apogée dépassée).
 - Tri par nom, millésime, urgence à boire ou date d'ajout.
