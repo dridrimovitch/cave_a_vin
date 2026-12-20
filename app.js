@@ -112,8 +112,21 @@ const sum = (ws) => ws.reduce((s, w) => s + (w.quantity || 0), 0);
 const readyCount = (ws) => sum(inStock(ws).filter((w) => drinkStatus(w) === 'ready'));
 const shownColors = () => COLORS.map((c) => c.value).filter((v) => MAIN_COLORS.includes(v) || ofColor(v).length);
 
+// Cépages courants proposés à la saisie (en plus de ceux déjà saisis).
+const COMMON_GRAPES = ['Aligoté', 'Cabernet Franc', 'Cabernet Sauvignon', 'Carignan', 'Chardonnay', 'Chenin', 'Cinsault',
+  'Gamay', 'Gewurztraminer', 'Grenache', 'Malbec', 'Marsanne', 'Melon de Bourgogne', 'Merlot', 'Mourvèdre', 'Muscat',
+  'Petit Manseng', 'Pinot Gris', 'Pinot Noir', 'Riesling', 'Roussanne', 'Sauvignon Blanc', 'Savagnin', 'Sémillon',
+  'Syrah', 'Tannat', 'Viognier'];
+
+function grapeChoices() {
+  const map = new Map();
+  for (const g of [...wines.flatMap((w) => w.grapes || []), ...COMMON_GRAPES]) if (!map.has(norm(g))) map.set(norm(g), g);
+  return [...map.values()].sort((a, b) => a.localeCompare(b, 'fr'));
+}
+
 function refreshChoices() {
-  for (const [field, id] of [['producer', 'dl-producer'], ['appellation', 'dl-appellation'], ['region', 'dl-region'], ['location', 'dl-location']]) {
+  $('#dl-grape').innerHTML = grapeChoices().map((v) => `<option value="${esc(v)}">`).join('');
+  for (const [field, id] of [['producer', 'dl-producer'], ['appellation', 'dl-appellation'], ['region', 'dl-region']]) {
     $('#' + id).innerHTML = uniqueValues(field).map((v) => `<option value="${esc(v)}">`).join('');
   }
 }
@@ -175,7 +188,7 @@ function detail(v, ws) {
           <dl>
             <dt>Garde</dt><dd>${STATUS[s]}${w.drinkFrom || w.drinkUntil ? ` (${w.drinkFrom || '…'}–${w.drinkUntil || '…'})` : ''}</dd>
             ${w.region ? `<dt>Région</dt><dd>${esc(w.region)}</dd>` : ''}
-            ${w.location ? `<dt>Emplacement</dt><dd>${esc(w.location)}</dd>` : ''}
+            ${w.grapes?.length ? `<dt>${w.grapes.length > 1 ? 'Cépages' : 'Cépage'}</dt><dd>${w.grapes.map(esc).join(', ')}</dd>` : ''}
             ${w.price != null ? `<dt>Prix</dt><dd>${esc(w.price.toLocaleString('fr-FR'))} € la quille</dd>` : ''}
             ${w.notes ? `<dt>Notes</dt><dd>${esc(w.notes)}</dd>` : ''}
           </dl>
@@ -252,7 +265,24 @@ function snapshot() {
 /* ---------- Formulaire ---------- */
 
 const NUM_FIELDS = ['vintage', 'quantity', 'price', 'drinkFrom', 'drinkUntil'];
-const TEXT_FIELDS = ['name', 'producer', 'appellation', 'region', 'color', 'location', 'notes'];
+const TEXT_FIELDS = ['name', 'producer', 'appellation', 'region', 'color', 'notes'];
+
+// Champs « Cépage 1 », « Cépage 2 »… ; on en ajoute avec le bouton.
+function addGrapeField(value = '') {
+  const list = $('#grape-list');
+  const label = document.createElement('label');
+  label.textContent = `Cépage ${list.children.length + 1}`;
+  const input = document.createElement('input');
+  input.name = 'grape';
+  input.autocomplete = 'off';
+  input.setAttribute('list', 'dl-grape');
+  input.value = value;
+  label.append(input);
+  list.append(label);
+  return input;
+}
+
+$('#add-grape').addEventListener('click', () => addGrapeField().focus());
 
 function openForm(w) {
   const f = els.form;
@@ -265,6 +295,9 @@ function openForm(w) {
   if (w) {
     for (const k of [...TEXT_FIELDS, ...NUM_FIELDS]) if (w[k] != null) f.elements[k].value = w[k];
   }
+  $('#grape-list').innerHTML = '';
+  const grapes = w?.grapes?.length ? w.grapes : [''];
+  for (const g of grapes) addGrapeField(g);
   els.dialog.showModal();
   if (!w) f.elements.name.focus();
 }
@@ -278,6 +311,7 @@ function readForm() {
     data[k] = v === '' ? null : Number(v);
   }
   if (data.quantity == null) data.quantity = 0;
+  data.grapes = [...els.form.querySelectorAll('input[name=grape]')].map((i) => i.value.trim()).filter(Boolean);
   return data;
 }
 
