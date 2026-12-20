@@ -29,6 +29,7 @@ function loadWines() {
 
 function saveWines() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, wines }));
+  cloudChanged();
 }
 
 let wines = loadWines();
@@ -411,10 +412,184 @@ $('#import-input').addEventListener('change', async (e) => {
   }
 });
 
+/* ---------- Sauvegarde en ligne (Vercel) ---------- */
+// Les vins restent aussi dans le téléphone (pour marcher hors ligne) ;
+// chaque changement est envoyé en ligne, et la cave en ligne est relue à l'ouverture.
+
+const CLOUD_KEY = 'cave-a-vin:cloud';
+const CLOUD_URL = location.hostname.endsWith('github.io') ? 'https://caveavin-kappa.vercel.app/api/cave' : '/api/cave';
+
+// code : code secret ; linked : déjà fusionné une fois avec la cave en ligne ;
+// dirty : changements pas encore envoyés ; savedAt : dernière sauvegarde réussie.
+let cloud = (() => {
+  try { return { code: '', linked: false, dirty: false, savedAt: null, ...JSON.parse(localStorage.getItem(CLOUD_KEY)) }; }
+  catch { return { code: '', linked: false, dirty: false, savedAt: null }; }
+})();
+let cloudState = cloud.code ? 'idle' : 'off'; // off | idle | busy | offline | error
+let cloudError = '';
+let pushTimer;
+
+const saveCloud = () => localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud));
+
+async function api(method, body) {
+  const res = await fetch(CLOUD_URL, {
+    method,
+    cache: 'no-store',
+    headers: { 'x-cave-code': cloud.code, ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
+  return data;
+}
+
+function cloudFailed(e) {
+  if (e.status === 401) {
+    cloudState = 'error';
+    cloudError = 'Code incorrect : la sauvegarde en ligne est en pause.';
+  } else if (e.status) {
+    cloudState = 'error';
+    cloudError = e.message;
+  } else {
+    cloudState = 'offline'; // pas de réseau : on réessaiera
+  }
+  renderCloud();
+}
+
+function cloudChanged() {
+  cloud.dirty = true;
+  saveCloud();
+  if (!cloud.code || !cloud.linked) return renderCloud();
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushCloud, 1200);
+  renderCloud();
+}
+
+async function pushCloud() {
+  if (!cloud.code || !cloud.linked) return;
+  clearTimeout(pushTimer);
+  cloudState = 'busy';
+  renderCloud();
+  const sent = JSON.stringify(wines);
+  try {
+    const r = await api('PUT', { wines });
+    cloud.savedAt = r.savedAt;
+    if (JSON.stringify(wines) === sent) cloud.dirty = false; // sinon un nouvel envoi suit
+    saveCloud();
+    cloudState = 'idle';
+    renderCloud();
+  } catch (e) { cloudFailed(e); }
+}
+
+// Fusion par vin : on garde la version modifiée le plus récemment.
+function mergeWines(a, b) {
+  const byId = new Map(a.map((w) => [w.id, w]));
+  for (const w of b) {
+    const o = byId.get(w.id);
+    if (!o || (w.updatedAt || '') > (o.updatedAt || '')) byId.set(w.id, w);
+  }
+  return [...byId.values()];
+}
+
+function setWines(list) {
+  wines = list;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, wines }));
+  refreshChoices();
+  render();
+}
+
+async function pullCloud() {
+  if (!cloud.code) return renderCloud();
+  cloudState = 'busy';
+  renderCloud();
+  try {
+    const r = await api('GET');
+    if (!cloud.linked) {
+      // Première connexion de cet appareil : on réunit les vins du téléphone et ceux en ligne.
+      const before = wines.length;
+      setWines(mergeWines(r.wines, wines));
+      cloud.linked = true;
+      cloud.dirty = true;
+      saveCloud();
+      await pushCloud();
+      if (cloudState === 'idle') {
+        toast(before ? `Cave sauvegardée en ligne (${plural(wines.length, 'vin', 'vins')})` : `Cave récupérée (${plural(wines.length, 'vin', 'vins')})`);
+      }
+    } else if (cloud.dirty) {
+      // Des changements faits hors ligne : on les envoie.
+      await pushCloud();
+    } else {
+      setWines(r.wines);
+      cloud.savedAt = r.savedAt;
+      saveCloud();
+      cloudState = 'idle';
+      renderCloud();
+    }
+  } catch (e) { cloudFailed(e); }
+}
+
+const hhmm = (iso) => {
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? `à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+    : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`;
+};
+
+function cloudText() {
+  if (!cloud.code) return 'Pas encore activée : vos vins ne sont que sur ce téléphone.';
+  if (cloudState === 'busy') return 'Synchronisation…';
+  if (cloudState === 'error') return cloudError;
+  if (cloudState === 'offline' || cloud.dirty) return 'Hors ligne : les derniers changements seront envoyés au retour du réseau.';
+  return cloud.savedAt ? `Tout est sauvegardé en ligne (${hhmm(cloud.savedAt)}).` : 'Tout est sauvegardé en ligne.';
+}
+
+function renderCloud() {
+  const warn = !cloud.code || cloudState === 'error';
+  $('#cloud-status').textContent = cloudText();
+  $('#cloud-status').className = 'cloud-status ' + (warn ? 'warn' : cloudState === 'offline' || cloud.dirty ? 'wait' : 'ok');
+  $('#cloud-btn').textContent = cloud.code ? 'Changer le code' : 'Activer la sauvegarde en ligne';
+  menuBtn.classList.toggle('alert', warn);
+}
+
+const cloudDialog = $('#cloud-dialog');
+$('#cloud-btn').addEventListener('click', () => {
+  menu.hidden = true;
+  $('#cloud-error').hidden = true;
+  $('#cloud-form').elements.code.value = '';
+  cloudDialog.showModal();
+});
+$('#cloud-cancel').addEventListener('click', () => cloudDialog.close());
+$('#cloud-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = e.target.elements.code.value.trim();
+  if (!code) return;
+  const err = $('#cloud-error');
+  const prev = cloud.code;
+  cloud.code = code;
+  try {
+    await api('GET'); // vérifie le code avant de l'enregistrer
+  } catch (ex) {
+    cloud.code = prev;
+    err.textContent = ex.status === 401 ? 'Ce code ne correspond pas.' : ex.status ? ex.message : 'Pas de réseau, réessayez plus tard.';
+    err.hidden = false;
+    return;
+  }
+  saveCloud();
+  cloudDialog.close();
+  await pullCloud();
+});
+
+window.addEventListener('online', () => cloud.dirty ? pushCloud() : pullCloud());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !els.dialog.open) pullCloud();
+});
+
 /* ---------- Démarrage ---------- */
 
 refreshChoices();
 render();
+pullCloud();
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 

@@ -1,6 +1,6 @@
 // Service worker : met l'app en cache pour qu'elle marche hors ligne.
 // Changer CACHE à chaque mise à jour des fichiers pour forcer le rechargement.
-const CACHE = 'cave-a-vin-v10';
+const CACHE = 'cave-a-vin-v11';
 const ASSETS = [
   './',
   'index.html',
@@ -26,7 +26,9 @@ self.addEventListener('activate', (e) => {
 
 // Réseau d'abord (pour avoir la dernière version), cache en secours hors ligne.
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const url = new URL(e.request.url);
+  // La sauvegarde en ligne (/api/) ne passe jamais par le cache.
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/api/')) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {

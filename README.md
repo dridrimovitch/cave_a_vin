@@ -10,6 +10,16 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 - Polices : Rammetto One (titres), Inter Tight (texte). Mode clair uniquement pour l'instant.
 - La recherche plein texte et le mode sombre de la version précédente ne sont pas repris dans ce design.
 
+## Sauvegarde en ligne (Vercel)
+
+Les vins sont gardés dans le téléphone **et** en ligne, dans un fichier privé de Vercel Blob (stockage gratuit inclus dans l'offre Hobby de Vercel).
+
+- `api/cave.js` : petite fonction Vercel qui lit (`GET /api/cave`) et enregistre (`PUT /api/cave`) toute la cave dans le fichier `cave.json`. Les déploiements d'aperçu utilisent `cave-apercu.json` pour ne pas toucher à la vraie cave.
+- Chaque appel doit porter le code secret, comparé à la variable d'environnement `CAVE_CODE` du projet Vercel.
+- Dans l'app : menu ⋮ → « Activer la sauvegarde en ligne », entrer le code. À la première activation, les vins du téléphone et ceux déjà en ligne sont réunis (pour un même vin, la version modifiée le plus récemment l'emporte).
+- Ensuite, chaque changement est envoyé en ligne ; à l'ouverture, l'app relit la cave en ligne. Hors ligne, les changements attendent le retour du réseau.
+- Depuis GitHub Pages, l'app appelle l'adresse Vercel (`caveavin-kappa.vercel.app`), autorisée dans `api/cave.js`.
+
 ## Fonctions (v1)
 
 - Ajouter, modifier, supprimer un vin : nom, domaine, appellation, région, cépages (autant que voulu), millésime, couleur, quantité, prix, période de garde (de / jusqu'à), notes de dégustation.
@@ -38,7 +48,7 @@ L'app doit être servie en HTTPS, par exemple avec GitHub Pages (Settings → Pa
 ## Choix faits par hypothèse
 
 - **Pas de framework ni d'étape de build** : HTML, CSS et JavaScript simples, pour pouvoir héberger tel quel et modifier facilement.
-- **Stockage dans le navigateur (`localStorage`)** : les données restent sur l'appareil, sans compte ni serveur. Elles ne se synchronisent pas entre appareils ; d'où l'export / import JSON pour sauvegarder ou transférer.
+- **Stockage dans le navigateur (`localStorage`) + sauvegarde en ligne** : l'app marche hors ligne avec la copie du téléphone, et la copie en ligne (Vercel Blob) fait foi entre appareils. L'export / import JSON reste disponible.
 - **Une fiche = un vin (même cuvée, même millésime) avec une quantité**, et non une fiche par bouteille. Un vin à 0 bouteille est conservé (avec ses notes) et masqué par défaut ; case « Afficher les vins épuisés » pour le revoir.
 - **Période de garde en années** (« à boire à partir de » / « jusqu'à »), comparée à l'année en cours.
 - **Couleurs proposées** : rouge, blanc, rosé, effervescent, liquoreux / moelleux, orange, autre.
