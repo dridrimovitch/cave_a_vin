@@ -13,7 +13,7 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 ## Carnet de dégustation
 
 - « J'en ai bu une » retire une quille du stock, la note dans le carnet à la date du jour, puis ouvre une fiche facultative : note sur 5, moment (trop jeune, à point, trop vieux), accord ou convives, commentaire, date.
-- Onglet « Carnet » : toutes les quilles ouvertes, mois par mois. Les dégustations d'un vin sont aussi dans sa fiche. Toucher une dégustation permet de la compléter ou de remettre la quille en cave.
+- Onglet « Carnet » : toutes les quilles ouvertes, mois par mois. Les dégustations d'un vin sont aussi dans sa fiche. Deux rangées de filtres combinables : couleur, et critère (4 ★ et plus, à noter, trop jeune, à point, trop vieux) ; les compteurs suivent. Toucher une dégustation permet de la compléter ou de remettre la quille en cave.
 - Données : champ `tastings` de chaque vin (`{ id, date, rating, moment, pairing, comment }`), donc dans la même ligne Supabase, sans changement de la base. Supprimer un vin supprime ses dégustations.
 
 ## Sauvegarde en ligne (Supabase)

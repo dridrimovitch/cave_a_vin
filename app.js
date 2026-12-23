@@ -310,8 +310,33 @@ function pastTastings(w) {
     }).join('')}</ul>`;
 }
 
+// Filtres du carnet : une couleur et un critère, qui se combinent. Toucher à nouveau enlève le filtre.
+const JOURNAL_FILTERS = {
+  best: { label: '4 ★ et plus', test: (t) => t.rating >= 4 },
+  todo: { label: 'À noter', test: (t) => !hasDetails(t) },
+  ...Object.fromEntries(Object.entries(MOMENTS).map(([k, label]) => [k, { label, test: (t) => t.moment === k }])),
+};
+let journalColor = '';
+let journalFilter = '';
+
+// Seuls les choix présents dans le carnet sont proposés.
+function journalFilters(entries) {
+  const colors = COLORS.map((c) => c.value).filter((v) => entries.some(({ w }) => colorOf(w) === v));
+  const filters = Object.keys(JOURNAL_FILTERS).filter((k) => entries.some(({ t }) => JOURNAL_FILTERS[k].test(t)));
+  if (!colors.includes(journalColor)) journalColor = '';
+  if (!filters.includes(journalFilter)) journalFilter = '';
+  if (!entries.length) return '';
+  return `<div class="pills" role="group" aria-label="Filtrer par couleur">${colors.map((v) =>
+    `<button data-jc="${v}" aria-pressed="${v === journalColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>
+    ${filters.length ? `<div class="pills" role="group" aria-label="Filtrer par dégustation">${filters.map((k) =>
+      `<button data-jf="${k}" aria-pressed="${k === journalFilter}">${JOURNAL_FILTERS[k].label}</button>`).join('')}</div>` : ''}`;
+}
+
 function renderJournal() {
-  const all = wines.flatMap((w) => tastingsOf(w).map((t) => ({ w, t }))).reverse().sort((a, b) => newestFirst(a.t, b.t));
+  const entries = wines.flatMap((w) => tastingsOf(w).map((t) => ({ w, t }))).reverse().sort((a, b) => newestFirst(a.t, b.t));
+  const filters = journalFilters(entries);
+  const all = entries.filter(({ w, t }) =>
+    (!journalColor || colorOf(w) === journalColor) && (!journalFilter || JOURNAL_FILTERS[journalFilter].test(t)));
   const year = String(thisYear());
   const n = all.filter(({ t }) => (t.date || '').startsWith(year)).length;
   const rated = all.filter(({ t }) => t.rating);
@@ -327,7 +352,8 @@ function renderJournal() {
     if (!months.has(key)) months.set(key, []);
     months.get(key).push(e);
   }
-  els.journal.innerHTML = [...months].map(([month, list]) => `<h2>${esc(month)}</h2><ul>${list.map(({ w, t }) => {
+  const scrolled = [...els.journal.querySelectorAll('.pills')].map((p) => p.scrollLeft);
+  const list = [...months].map(([month, list]) => `<h2>${esc(month)}</h2><ul>${list.map(({ w, t }) => {
     const ci = COLOR_INFO[colorOf(w)];
     const text = [t.pairing, t.comment].filter(Boolean).map(esc).join(' · ');
     return `<li><button class="entry${ci.dark ? ' dark' : ''}" style="--c:${ci.bg}" data-tasting="${esc(t.id)}" data-id="${esc(w.id)}">
@@ -336,14 +362,24 @@ function renderJournal() {
         ${MOMENTS[t.moment] ? `<small>${MOMENTS[t.moment]}</small>` : ''}${text ? `<small>${text}</small>` : ''}</span>
       ${t.rating ? `<span class="note">${esc(t.rating)} ★</span>` : hasDetails(t) ? '' : '<span class="todo">À noter</span>'}
     </button></li>`;
-  }).join('')}</ul>`).join('') ||
-    `<p class="none">Aucune quille ouverte pour l'instant. Dans la fiche d'un vin, touchez « J'en ai bu une » : elle s'ajoutera ici.</p>`;
+  }).join('')}</ul>`).join('');
+  els.journal.innerHTML = filters + (list || (entries.length
+    ? '<p class="none">Aucune quille ne correspond à ces deux filtres. <button data-jclear>Tout afficher</button></p>'
+    : `<p class="none">Aucune quille ouverte pour l'instant. Dans la fiche d'un vin, touchez « J'en ai bu une » : elle s'ajoutera ici.</p>`));
+  els.journal.querySelectorAll('.pills').forEach((p, i) => { p.scrollLeft = scrolled[i] || 0; });
 }
 
 $('#journal-btn').addEventListener('click', () => { view = 'carnet'; render(); els.journal.scrollTop = 0; });
 els.journal.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-tasting]');
-  if (b) openTasting(b.dataset.id, b.dataset.tasting);
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.tasting) return openTasting(d.id, d.tasting);
+  if (d.jc) journalColor = d.jc === journalColor ? '' : d.jc;
+  else if (d.jf) journalFilter = d.jf === journalFilter ? '' : d.jf;
+  else journalColor = journalFilter = '';
+  render();
+  els.journal.querySelector(d.jc ? `[data-jc="${d.jc}"]` : d.jf ? `[data-jf="${d.jf}"]` : '.pills button')?.focus({ preventScroll: true });
 });
 
 /* Fiche de dégustation */
