@@ -38,7 +38,11 @@ function db() {
       await tx`alter table ${tx(TABLE)} enable row level security`;
     });
   }
-  return ready.then(() => sql);
+  return ready.then(() => sql, (e) => {
+    sql.end({ timeout: 1 }).catch(() => {});
+    sql = null; // nouvel essai au prochain appel
+    throw e;
+  });
 }
 
 function cors(request) {
@@ -60,12 +64,15 @@ function json(request, status, body) {
   });
 }
 
+// Tolère les majuscules, espaces et tirets « typographiques » ajoutés par le clavier du téléphone.
+const normCode = (c) => (c || '').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, '');
+
 function guard(request) {
-  const expected = process.env.CAVE_CODE || '';
+  const expected = normCode(process.env.CAVE_CODE);
   if (!expected || !(process.env.POSTGRES_URL || process.env.DATABASE_URL)) {
     return json(request, 503, { error: 'Sauvegarde en ligne pas encore configurée.' });
   }
-  const given = Buffer.from(request.headers.get('x-cave-code') || '');
+  const given = Buffer.from(normCode(request.headers.get('x-cave-code')));
   const want = Buffer.from(expected);
   if (given.length !== want.length || !timingSafeEqual(given, want)) return json(request, 401, { error: 'Code incorrect.' });
   return null;
@@ -75,9 +82,36 @@ export function OPTIONS(request) {
   return new Response(null, { status: 204, headers: cors(request) });
 }
 
+// Toute erreur de base est renvoyée en clair à l'app (et notée dans les journaux Vercel).
+function dbFailed(request, e) {
+  console.error('Base Supabase :', e);
+  return json(request, 500, { error: `Base de données injoignable (${e.code || e.message || 'erreur inconnue'}).` });
+}
+
 export async function GET(request) {
+  // /api/cave?check : diagnostic sans code (réglages présents, base joignable), sans aucune donnée.
+  if (new URL(request.url).searchParams.has('check')) {
+    const out = { code: Boolean(process.env.CAVE_CODE), database: Boolean(process.env.POSTGRES_URL || process.env.DATABASE_URL), table: TABLE };
+    try {
+      const s = await db();
+      await s`select 1`;
+      out.connection = 'ok';
+    } catch (e) {
+      console.error('Diagnostic Supabase :', e);
+      out.connection = String(e.code || e.message);
+    }
+    return json(request, 200, out);
+  }
   const denied = guard(request);
   if (denied) return denied;
+  try {
+    return await readCave(request);
+  } catch (e) {
+    return dbFailed(request, e);
+  }
+}
+
+async function readCave(request) {
   const s = await db();
   const rows = await s`select data, updated_at from ${s(TABLE)} order by name`;
   const savedAt = rows.reduce((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null);
@@ -95,6 +129,14 @@ export async function PUT(request) {
   }
   const wines = body && Array.isArray(body.wines) ? body.wines.filter((w) => w && typeof w.id === 'string') : null;
   if (!wines) return json(request, 400, { error: 'Liste de vins attendue.' });
+  try {
+    return await writeCave(request, wines);
+  } catch (e) {
+    return dbFailed(request, e);
+  }
+}
+
+async function writeCave(request, wines) {
   const s = await db();
   const rows = wines.map((w) => ({ id: w.id, name: w.name || null, color: w.color || null, data: s.json(w) }));
   const ids = rows.map((r) => r.id);

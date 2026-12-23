@@ -430,6 +430,8 @@ let cloudError = '';
 let pushTimer;
 
 const saveCloud = () => localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud));
+// Tolère majuscules, espaces et tirets « typographiques » du clavier du téléphone.
+const normCode = (c) => (c || '').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, '');
 
 async function api(method, body) {
   const res = await fetch(CLOUD_URL, {
@@ -438,13 +440,20 @@ async function api(method, body) {
     headers: { 'x-cave-code': cloud.code, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
+  if (!data) {
+    // Réponse qui ne vient pas de notre fonction (page de connexion Vercel, adresse absente…).
+    const msg = res.status === 401 || res.status === 403
+      ? 'Accès refusé par Vercel (page de test protégée) : rouvrez le lien de test.'
+      : `Sauvegarde en ligne indisponible (erreur ${res.status}).`;
+    throw Object.assign(new Error(msg), { status: res.status, foreign: true });
+  }
   if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
   return data;
 }
 
 function cloudFailed(e) {
-  if (e.status === 401) {
+  if (e.status === 401 && !e.foreign) {
     cloudState = 'error';
     cloudError = 'Code incorrect : la sauvegarde en ligne est en pause.';
   } else if (e.status) {
@@ -562,7 +571,7 @@ $('#cloud-btn').addEventListener('click', () => {
 $('#cloud-cancel').addEventListener('click', () => cloudDialog.close());
 $('#cloud-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const code = e.target.elements.code.value.trim();
+  const code = normCode(e.target.elements.code.value);
   if (!code) return;
   const err = $('#cloud-error');
   const prev = cloud.code;
@@ -571,7 +580,7 @@ $('#cloud-form').addEventListener('submit', async (e) => {
     await api('GET'); // vérifie le code avant de l'enregistrer
   } catch (ex) {
     cloud.code = prev;
-    err.textContent = ex.status === 401 ? 'Ce code ne correspond pas.' : ex.status ? ex.message : 'Pas de réseau, réessayez plus tard.';
+    err.textContent = ex.status === 401 && !ex.foreign ? 'Ce code ne correspond pas.' : ex.status ? ex.message : 'Pas de réseau, réessayez plus tard.';
     err.hidden = false;
     return;
   }
