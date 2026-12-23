@@ -112,12 +112,14 @@ const STATUS = { ready: 'À boire', wait: 'À garder', past: 'Apogée dépassée
 const quilles = (n) => (n > 1 ? 'quilles' : 'quille');
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
+let view = 'cave';    // cave | carnet
 let open = '';        // couleur de la tuile ouverte ('' = accueil)
 let filter = 'all';   // all | ready | wait | empty
 let expanded = null;  // id du vin déplié
 
 const els = {
   stack: $('#stack'),
+  journal: $('#journal'),
   counts: $('#counts'),
   title: $('#title'),
   dialog: $('#dialog'),
@@ -152,6 +154,14 @@ function refreshChoices() {
 }
 
 function render() {
+  const carnet = view === 'carnet';
+  els.stack.hidden = carnet;
+  els.journal.hidden = !carnet;
+  for (const [id, on] of [['#home-btn', !carnet], ['#journal-btn', carnet]]) {
+    if (on) $(id).setAttribute('aria-current', 'page');
+    else $(id).removeAttribute('aria-current');
+  }
+  if (carnet) return renderJournal();
   const all = inStock(wines);
   const info = COLOR_INFO[open];
   els.title.innerHTML = info ? `Ce soir,<br>${esc(info.ask)}&nbsp;?` : 'Une quille<br>pour ce soir&nbsp;?';
@@ -212,6 +222,7 @@ function detail(v, ws) {
             ${w.price != null ? `<dt>Prix</dt><dd>${esc(w.price.toLocaleString('fr-FR'))} € la quille</dd>` : ''}
             ${w.notes ? `<dt>Notes</dt><dd>${esc(w.notes)}</dd>` : ''}
           </dl>
+          ${pastTastings(w)}
           <div class="acts">
             <button data-act="dec" data-id="${esc(w.id)}" ${q ? '' : 'disabled'}>J'en ai bu une</button>
             <button class="alt" data-act="inc" data-id="${esc(w.id)}">+ 1 quille</button>
@@ -224,6 +235,7 @@ function detail(v, ws) {
 }
 
 function go(v) {
+  view = 'cave';
   open = v === open ? '' : v;
   filter = 'all';
   expanded = null;
@@ -245,6 +257,7 @@ els.stack.addEventListener('click', (e) => {
   if ('add' in d) return openForm(null);
   if (d.f) { filter = d.f; return render(); }
   if (d.w) { expanded = expanded === d.w ? null : d.w; return render(); }
+  if (d.tasting) return openTasting(d.id, d.tasting);
   const w = wines.find((x) => x.id === d.id);
   if (!w) return;
   if (d.act === 'edit') return openForm(w);
@@ -253,17 +266,190 @@ els.stack.addEventListener('click', (e) => {
     w.updatedAt = new Date().toISOString();
     update();
   } else if (d.act === 'dec' && w.quantity > 0) {
-    const undo = snapshot();
+    // La quille est notée tout de suite ; la fiche de dégustation ne fait que compléter.
+    const tasting = { id: newId(), date: today() };
     w.quantity -= 1;
+    w.tastings = [...tastingsOf(w), tasting];
     w.updatedAt = new Date().toISOString();
     update();
-    toast(w.quantity === 0 ? `Dernière quille de « ${w.name} » bue` : `Santé ! Il en reste ${w.quantity}.`, undo);
+    openTasting(w.id, tasting.id, true);
   }
 });
 
 $('#home-btn').addEventListener('click', () => go(''));
 $('#add-btn').addEventListener('click', () => openForm(null));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !els.dialog.open) go(''); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('dialog[open]')) go(''); });
+
+/* ---------- Carnet : quilles ouvertes et dégustations ---------- */
+
+// Chaque vin porte ses dégustations : { id, date, rating, moment, pairing, comment }.
+// Seules id et date (AAAA-MM-JJ) sont toujours là. Elles suivent le vin dans la sauvegarde.
+const MOMENTS = { young: 'Trop jeune', right: 'À point', old: 'Trop vieux' };
+const tastingsOf = (w) => (Array.isArray(w.tastings) ? w.tastings : []);
+const newestFirst = (a, b) => (b.date || '').localeCompare(a.date || '');
+
+function today() {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+// Midi : évite de changer de jour selon le fuseau horaire.
+const dateText = (iso, options) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', options);
+const hasDetails = (t) => Boolean(t.rating || t.moment || t.pairing || t.comment);
+
+// Dans la fiche d'un vin : ses quilles déjà ouvertes (les plus récentes d'abord).
+function pastTastings(w) {
+  const list = [...tastingsOf(w)].reverse().sort(newestFirst);
+  if (!list.length) return '';
+  return `<p class="past-title">Déjà ouvertes</p>
+    <ul class="past">${list.map((t) => {
+      const text = [MOMENTS[t.moment], t.pairing, t.comment].filter(Boolean).map(esc).join(' · ');
+      return `<li><button data-tasting="${esc(t.id)}" data-id="${esc(w.id)}">
+        <span class="top"><span>${esc(dateText(t.date, { day: 'numeric', month: 'long', year: 'numeric' }))}</span><span>${t.rating ? `${esc(t.rating)} ★` : hasDetails(t) ? '' : 'À noter'}</span></span>
+        ${text ? `<span class="txt">${text}</span>` : ''}
+      </button></li>`;
+    }).join('')}</ul>`;
+}
+
+function renderJournal() {
+  const all = wines.flatMap((w) => tastingsOf(w).map((t) => ({ w, t }))).reverse().sort((a, b) => newestFirst(a.t, b.t));
+  const year = String(thisYear());
+  const n = all.filter(({ t }) => (t.date || '').startsWith(year)).length;
+  const rated = all.filter(({ t }) => t.rating);
+  const mean = rated.reduce((s, { t }) => s + t.rating, 0) / rated.length;
+  els.title.innerHTML = 'Les quilles<br>déjà bues';
+  els.counts.innerHTML =
+    `<div><b>${n}</b><span>${quilles(n)}<br>en ${year}</span></div>` +
+    `<div><b>${rated.length ? mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) : '–'}</b><span>de note<br>moyenne</span></div>`;
+
+  const months = new Map();
+  for (const e of all) {
+    const key = dateText(e.t.date, { month: 'long', year: 'numeric' });
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push(e);
+  }
+  els.journal.innerHTML = [...months].map(([month, list]) => `<h2>${esc(month)}</h2><ul>${list.map(({ w, t }) => {
+    const ci = COLOR_INFO[colorOf(w)];
+    const text = [t.pairing, t.comment].filter(Boolean).map(esc).join(' · ');
+    return `<li><button class="entry${ci.dark ? ' dark' : ''}" style="--c:${ci.bg}" data-tasting="${esc(t.id)}" data-id="${esc(w.id)}">
+      <span class="day">${Number(t.date.slice(8))}</span>
+      <span><b>${esc(w.name)} ${w.vintage ? `<span>${esc(w.vintage)}</span>` : ''}</b>
+        ${MOMENTS[t.moment] ? `<small>${MOMENTS[t.moment]}</small>` : ''}${text ? `<small>${text}</small>` : ''}</span>
+      ${t.rating ? `<span class="note">${esc(t.rating)} ★</span>` : hasDetails(t) ? '' : '<span class="todo">À noter</span>'}
+    </button></li>`;
+  }).join('')}</ul>`).join('') ||
+    `<p class="none">Aucune quille ouverte pour l'instant. Dans la fiche d'un vin, touchez « J'en ai bu une » : elle s'ajoutera ici.</p>`;
+}
+
+$('#journal-btn').addEventListener('click', () => { view = 'carnet'; render(); els.journal.scrollTop = 0; });
+els.journal.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tasting]');
+  if (b) openTasting(b.dataset.id, b.dataset.tasting);
+});
+
+/* Fiche de dégustation */
+
+const tastingDialog = $('#tasting-dialog');
+const tastingForm = $('#tasting-form');
+let current = null; // fiche ouverte : { wineId, tastingId, isNew, rating, moment }
+
+function findTasting(wineId, tastingId) {
+  const w = wines.find((x) => x.id === wineId);
+  const t = w && tastingsOf(w).find((x) => x.id === tastingId);
+  return t ? { w, t } : null;
+}
+
+// Toucher à nouveau la même étoile ou le même moment l'enlève.
+function renderChoices() {
+  $('#rating').innerHTML = [1, 2, 3, 4, 5].map((n) =>
+    `<button type="button" data-n="${n}" class="${n <= (current.rating || 0) ? 'on' : ''}" aria-pressed="${n === current.rating}" aria-label="${n} sur 5">★</button>`).join('');
+  $('#moment').innerHTML = Object.entries(MOMENTS).map(([k, l]) =>
+    `<button type="button" data-m="${k}" aria-pressed="${k === current.moment}">${l}</button>`).join('');
+}
+$('#rating').addEventListener('click', (e) => {
+  const n = Number(e.target.dataset.n);
+  if (!n) return;
+  current.rating = n === current.rating ? null : n;
+  renderChoices();
+  $(`#rating [data-n="${n}"]`).focus();
+});
+$('#moment').addEventListener('click', (e) => {
+  const m = e.target.dataset.m;
+  if (!m) return;
+  current.moment = m === current.moment ? null : m;
+  renderChoices();
+  $(`#moment [data-m="${m}"]`).focus();
+});
+
+function openTasting(wineId, tastingId, isNew = false) {
+  const found = findTasting(wineId, tastingId);
+  if (!found) return;
+  const { w, t } = found;
+  current = { wineId, tastingId, isNew, rating: t.rating || null, moment: t.moment || null };
+  const f = tastingForm.elements;
+  $('#tasting-title').textContent = isNew ? 'Santé !' : 'Dégustation';
+  $('#tasting-wine').textContent = [w.name, w.vintage].filter(Boolean).join(' ');
+  f.pairing.value = t.pairing || '';
+  f.comment.value = t.comment || '';
+  f.date.value = t.date;
+  f.date.max = today();
+  $('#tasting-undo').textContent = isNew ? 'Annuler' : 'Remettre en cave';
+  $('#tasting-skip').textContent = isNew ? 'Passer' : 'Fermer';
+  tastingForm.classList.toggle('edit', !isNew);
+  renderChoices();
+  tastingDialog.showModal();
+  tastingDialog.scrollTop = 0;
+}
+
+// Quille ouverte par erreur : elle quitte le carnet et revient dans le stock.
+function putBack(wineId, tastingId) {
+  const found = findTasting(wineId, tastingId);
+  if (!found) return;
+  const { w } = found;
+  w.tastings = tastingsOf(w).filter((t) => t.id !== tastingId);
+  w.quantity = (w.quantity || 0) + 1;
+  w.updatedAt = new Date().toISOString();
+  update();
+}
+
+function stockToast({ wineId, tastingId }) {
+  const w = wines.find((x) => x.id === wineId);
+  if (!w) return;
+  toast(w.quantity ? `Santé ! Il en reste ${w.quantity}.` : `Dernière quille de « ${w.name} » bue`, () => putBack(wineId, tastingId));
+}
+
+$('#tasting-undo').addEventListener('click', () => {
+  const { wineId, tastingId, isNew } = current;
+  tastingDialog.close();
+  const undo = isNew ? null : snapshot();
+  putBack(wineId, tastingId);
+  toast('Quille remise en cave', undo);
+});
+
+function skipTasting() {
+  tastingDialog.close();
+  if (current.isNew) stockToast(current);
+}
+$('#tasting-skip').addEventListener('click', skipTasting);
+tastingDialog.addEventListener('cancel', (e) => { e.preventDefault(); skipTasting(); }); // touche Échap ou retour
+
+tastingForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const found = findTasting(current.wineId, current.tastingId);
+  tastingDialog.close();
+  if (!found) return;
+  const f = tastingForm.elements;
+  Object.assign(found.t, {
+    date: f.date.value,
+    rating: current.rating,
+    moment: current.moment,
+    pairing: f.pairing.value.trim(),
+    comment: f.comment.value.trim(),
+  });
+  found.w.updatedAt = new Date().toISOString();
+  update();
+  if (current.isNew) stockToast(current);
+  else toast('Dégustation enregistrée');
+});
 
 /* ---------- Toast avec annulation ---------- */
 
@@ -361,7 +547,7 @@ els.form.addEventListener('submit', (e) => {
     wines.push({ id: newId(), ...data, createdAt: now, updatedAt: now });
   }
   els.dialog.close();
-  if (!id) { open = data.color || 'autre'; filter = 'all'; }
+  if (!id) { view = 'cave'; open = data.color || 'autre'; filter = 'all'; }
   update();
   toast(id ? 'Vin modifié' : 'Ajouté à la cave');
 });
