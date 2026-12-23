@@ -22,6 +22,8 @@
       <h1 id="title">Une quille<br>pour ce soir&nbsp;?</h1>
       <button id="menu-btn" class="icon-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋮</button>
       <div id="menu" class="menu" hidden>
+        <p id="cloud-status" class="cloud-status"></p>
+        <button id="cloud-btn">Activer la sauvegarde en ligne</button>
         <button id="export-btn">Exporter (sauvegarde)</button>
         <label class="menu-item">Importer une sauvegarde
           <input id="import-input" type="file" accept="application/json,.json" hidden>
@@ -80,6 +82,20 @@
         <span class="spacer"></span>
         <button type="button" id="cancel-btn">Annuler</button>
         <button type="submit" class="primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="cloud-dialog">
+    <form id="cloud-form" method="dialog">
+      <h2>Sauvegarde en ligne</h2>
+      <p class="hint">Entrez votre code secret. Vos vins seront alors gardés en ligne et retrouvés sur n'importe quel appareil où vous entrez le même code.</p>
+      <label>Code secret<input name="code" type="password" autocomplete="current-password" required></label>
+      <p id="cloud-error" class="error" hidden></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" id="cloud-cancel">Annuler</button>
+        <button type="submit" class="primary">Activer</button>
       </div>
     </form>
   </dialog>

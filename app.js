@@ -27,11 +27,31 @@ function loadWines() {
   }
 }
 
+// À chaque enregistrement on repère ce qui a changé depuis la dernière fois :
+// - un vin nouveau, revenu ou modifié sans date plus récente (annulation, import) reçoit la date du jour,
+//   pour que la sauvegarde en ligne le prenne bien comme le plus récent ;
+// - un vin disparu est noté comme supprimé (envoyé ensuite à la base).
 function saveWines() {
+  const now = new Date().toISOString();
+  const ids = new Set();
+  for (const w of wines) {
+    ids.add(w.id);
+    const prev = prevById.get(w.id);
+    if (prev === JSON.stringify(w)) continue;
+    // Vin nouveau ou revenu (annulation d'une suppression), ou modifié sans date plus récente.
+    if (!prev || !w.updatedAt || w.updatedAt <= JSON.parse(prev).updatedAt) w.updatedAt = now;
+    delete cloud.deleted[w.id];
+  }
+  for (const id of prevById.keys()) if (!ids.has(id)) cloud.deleted[id] = now;
+  rememberWines();
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, wines }));
+  cloudChanged();
 }
 
 let wines = loadWines();
+let prevById;
+const rememberWines = () => { prevById = new Map(wines.map((w) => [w.id, JSON.stringify(w)])); };
+rememberWines();
 
 const newId = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -411,10 +431,207 @@ $('#import-input').addEventListener('change', async (e) => {
   }
 });
 
+/* ---------- Sauvegarde en ligne (Vercel) ---------- */
+// Les vins restent aussi dans le téléphone (pour marcher hors ligne) ;
+// chaque changement est envoyé en ligne, et la cave en ligne est relue à l'ouverture.
+
+const CLOUD_KEY = 'cave-a-vin:cloud';
+const CLOUD_URL = location.hostname.endsWith('github.io') ? 'https://caveavin-kappa.vercel.app/api/cave' : '/api/cave';
+
+// code : code secret ; linked : déjà fusionné une fois avec la cave en ligne ;
+// dirty : changements pas encore envoyés ; savedAt : dernière sauvegarde réussie.
+// code : code secret ; linked : déjà relié une fois à la cave en ligne ;
+// dirty : changements pas encore envoyés ; deleted : vins supprimés à signaler (id -> date) ;
+// savedAt : dernière sauvegarde réussie.
+const CLOUD_DEFAULT = { code: '', linked: false, dirty: false, deleted: {}, savedAt: null };
+let cloud = (() => {
+  try { return { ...CLOUD_DEFAULT, ...JSON.parse(localStorage.getItem(CLOUD_KEY)) }; }
+  catch { return { ...CLOUD_DEFAULT }; }
+})();
+cloud.deleted = cloud.deleted || {};
+let cloudState = cloud.code ? 'idle' : 'off'; // off | idle | busy | offline | error
+let cloudError = '';
+let pushTimer;
+
+const saveCloud = () => localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud));
+// Tolère majuscules, espaces et tirets « typographiques » du clavier du téléphone.
+const normCode = (c) => (c || '').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, '');
+
+async function api(method, body) {
+  // Au-delà de 20 s sans réponse, on abandonne (sinon « Synchronisation… » resterait affiché).
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  const res = await fetch(CLOUD_URL, {
+    method,
+    cache: 'no-store',
+    signal: ctrl.signal,
+    headers: { 'x-cave-code': cloud.code, ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  }).finally(() => clearTimeout(timer));
+  const data = await res.json().catch(() => null);
+  if (!data) {
+    // Réponse qui ne vient pas de notre fonction (page de connexion Vercel, adresse absente…).
+    const msg = res.status === 401 || res.status === 403
+      ? 'Accès refusé par Vercel (page de test protégée) : rouvrez le lien de test.'
+      : `Sauvegarde en ligne indisponible (erreur ${res.status}).`;
+    throw Object.assign(new Error(msg), { status: res.status, foreign: true });
+  }
+  if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
+  return data;
+}
+
+function cloudFailed(e) {
+  if (e.status === 401 && !e.foreign) {
+    cloudState = 'error';
+    cloudError = 'Code incorrect : la sauvegarde en ligne est en pause.';
+  } else if (e.status) {
+    cloudState = 'error';
+    cloudError = e.message;
+  } else {
+    cloudState = 'offline'; // pas de réseau : on réessaiera
+  }
+  renderCloud();
+}
+
+function cloudChanged() {
+  cloud.dirty = true;
+  saveCloud();
+  if (!cloud.code || !cloud.linked) return renderCloud();
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushCloud, 1200);
+  renderCloud();
+}
+
+// Remplace les vins affichés par ceux de la base (sans les compter comme des changements).
+function setWines(list) {
+  wines = list;
+  rememberWines();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, wines }));
+  refreshChoices();
+  render();
+}
+
+// Envoie les vins du téléphone et les suppressions. La base garde, vin par vin, la version
+// la plus récente, n'efface que les vins supprimés explicitement, et renvoie la cave à jour.
+let pushing = null;
+async function pushCloud() {
+  if (!cloud.code) return;
+  clearTimeout(pushTimer);
+  if (pushing) return pushing.then(() => cloud.dirty && pushCloud());
+  pushing = (async () => {
+    cloudState = 'busy';
+    renderCloud();
+    const sentWines = JSON.stringify(wines);
+    const deleted = Object.entries(cloud.deleted).map(([id, at]) => ({ id, at }));
+    try {
+      const r = await api('PUT', { wines, deleted });
+      for (const d of deleted) if (cloud.deleted[d.id] === d.at) delete cloud.deleted[d.id];
+      cloud.savedAt = r.savedAt;
+      if (JSON.stringify(wines) === sentWines) {
+        cloud.dirty = Object.keys(cloud.deleted).length > 0;
+        setWines(r.wines); // la cave réunie (avec les ajouts faits ailleurs)
+      }
+      saveCloud();
+      cloudState = 'idle';
+      renderCloud();
+    } catch (e) { cloudFailed(e); }
+  })();
+  try { await pushing; } finally { pushing = null; }
+  if (cloud.dirty && cloudState === 'idle') pushTimer = setTimeout(pushCloud, 1200);
+}
+
+async function pullCloud() {
+  if (!cloud.code) return renderCloud();
+  if (!cloud.linked || cloud.dirty) {
+    // Première connexion de cet appareil, ou changements pas encore envoyés :
+    // l'envoi réunit les vins du téléphone et ceux en ligne.
+    const first = !cloud.linked;
+    const before = wines.length;
+    cloud.linked = true;
+    saveCloud();
+    await pushCloud();
+    if (first && cloudState === 'idle') {
+      toast(before ? `Cave sauvegardée en ligne (${plural(wines.length, 'vin', 'vins')})` : `Cave récupérée (${plural(wines.length, 'vin', 'vins')})`);
+    }
+    return;
+  }
+  if (pushing) return;
+  cloudState = 'busy';
+  renderCloud();
+  try {
+    const r = await api('GET');
+    if (!cloud.dirty) {
+      setWines(r.wines);
+      cloud.savedAt = r.savedAt;
+      saveCloud();
+    }
+    cloudState = 'idle';
+    renderCloud();
+  } catch (e) { cloudFailed(e); }
+}
+
+const hhmm = (iso) => {
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? `à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+    : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`;
+};
+
+function cloudText() {
+  if (!cloud.code) return 'Pas encore activée : vos vins ne sont que sur ce téléphone.';
+  if (cloudState === 'busy') return 'Synchronisation…';
+  if (cloudState === 'error') return cloudError;
+  if (cloudState === 'offline' || cloud.dirty) return 'Hors ligne : les derniers changements seront envoyés au retour du réseau.';
+  return cloud.savedAt ? `Tout est sauvegardé en ligne (${hhmm(cloud.savedAt)}).` : 'Tout est sauvegardé en ligne.';
+}
+
+function renderCloud() {
+  const warn = !cloud.code || cloudState === 'error';
+  $('#cloud-status').textContent = cloudText();
+  $('#cloud-status').className = 'cloud-status ' + (warn ? 'warn' : cloudState === 'offline' || cloud.dirty ? 'wait' : 'ok');
+  $('#cloud-btn').textContent = cloud.code ? 'Changer le code' : 'Activer la sauvegarde en ligne';
+  menuBtn.classList.toggle('alert', warn);
+}
+
+const cloudDialog = $('#cloud-dialog');
+$('#cloud-btn').addEventListener('click', () => {
+  menu.hidden = true;
+  $('#cloud-error').hidden = true;
+  $('#cloud-form').elements.code.value = '';
+  cloudDialog.showModal();
+});
+$('#cloud-cancel').addEventListener('click', () => cloudDialog.close());
+$('#cloud-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = normCode(e.target.elements.code.value);
+  if (!code) return;
+  const err = $('#cloud-error');
+  const prev = cloud.code;
+  cloud.code = code;
+  try {
+    await api('GET'); // vérifie le code avant de l'enregistrer
+  } catch (ex) {
+    cloud.code = prev;
+    err.textContent = ex.status === 401 && !ex.foreign ? 'Ce code ne correspond pas.' : ex.status ? ex.message : 'Pas de réseau, réessayez plus tard.';
+    err.hidden = false;
+    return;
+  }
+  saveCloud();
+  cloudDialog.close();
+  await pullCloud();
+});
+
+window.addEventListener('online', () => cloud.dirty ? pushCloud() : pullCloud());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !els.dialog.open) pullCloud();
+});
+
 /* ---------- Démarrage ---------- */
 
 refreshChoices();
 render();
+pullCloud();
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
