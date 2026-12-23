@@ -16,33 +16,34 @@ const TABLE = process.env.VERCEL_ENV === 'production' ? 'wines' : 'wines_apercu'
 // L'app peut aussi tourner sur GitHub Pages : on l'autorise à appeler cette adresse.
 const ALLOWED_ORIGINS = ['https://dridrimovitch.github.io'];
 
-let sql;
-let ready;
-function db() {
-  if (!sql) {
-    const raw = process.env.POSTGRES_URL || process.env.DATABASE_URL;
-    if (!raw) return null;
-    const url = new URL(raw);
-    url.search = ''; // les paramètres ajoutés par Supabase (sslmode…) sont réglés ci-dessous
-    sql = postgres(url.toString(), { ssl: 'require', prepare: false, max: 1, idle_timeout: 20 });
-    // Crée la table au premier appel. RLS activé sans règle : la table n'est pas
-    // lisible par l'API publique de Supabase, seulement par cette fonction.
-    ready = sql.begin(async (tx) => {
-      await tx`create table if not exists ${tx(TABLE)} (
+// Une connexion neuve par appel, fermée à la fin : une fonction Vercel peut être
+// mise en pause entre deux appels, et une connexion gardée ouverte se retrouve alors coupée.
+let tableReady = false;
+async function withDb(work) {
+  const raw = process.env.POSTGRES_URL || process.env.DATABASE_URL;
+  const url = new URL(raw);
+  url.search = ''; // les paramètres ajoutés par Supabase (sslmode…) sont réglés ci-dessous
+  const sql = postgres(url.toString(), {
+    ssl: 'require', prepare: false, max: 1, connect_timeout: 10, onnotice: () => {},
+  });
+  try {
+    if (!tableReady) {
+      // Crée la table au premier appel. RLS activé sans règle : la table n'est pas
+      // lisible par l'API publique de Supabase, seulement par cette fonction.
+      await sql`create table if not exists ${sql(TABLE)} (
         id text primary key,
         name text,
         color text,
         data jsonb not null,
         updated_at timestamptz not null default now()
       )`;
-      await tx`alter table ${tx(TABLE)} enable row level security`;
-    });
+      await sql`alter table ${sql(TABLE)} enable row level security`;
+      tableReady = true;
+    }
+    return await work(sql);
+  } finally {
+    await sql.end({ timeout: 2 }).catch(() => {});
   }
-  return ready.then(() => sql, (e) => {
-    sql.end({ timeout: 1 }).catch(() => {});
-    sql = null; // nouvel essai au prochain appel
-    throw e;
-  });
 }
 
 function cors(request) {
@@ -93,8 +94,7 @@ export async function GET(request) {
   if (new URL(request.url).searchParams.has('check')) {
     const out = { code: Boolean(process.env.CAVE_CODE), database: Boolean(process.env.POSTGRES_URL || process.env.DATABASE_URL), table: TABLE };
     try {
-      const s = await db();
-      await s`select 1`;
+      await withDb((s) => s`select 1`);
       out.connection = 'ok';
     } catch (e) {
       console.error('Diagnostic Supabase :', e);
@@ -112,8 +112,9 @@ export async function GET(request) {
 }
 
 async function readCave(request) {
-  const s = await db();
-  const rows = await s`select data, updated_at from ${s(TABLE)} order by name`;
+  const t = Date.now();
+  const rows = await withDb((s) => s`select data, updated_at from ${s(TABLE)} order by name`);
+  console.log(`GET ${TABLE} : ${rows.length} vins en ${Date.now() - t} ms`);
   const savedAt = rows.reduce((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null);
   return json(request, 200, { wines: rows.map((r) => r.data), savedAt });
 }
@@ -137,10 +138,10 @@ export async function PUT(request) {
 }
 
 async function writeCave(request, wines) {
-  const s = await db();
-  const rows = wines.map((w) => ({ id: w.id, name: w.name || null, color: w.color || null, data: s.json(w) }));
-  const ids = rows.map((r) => r.id);
-  await s.begin(async (tx) => {
+  const t = Date.now();
+  await withDb((s) => s.begin(async (tx) => {
+    const rows = wines.map((w) => ({ id: w.id, name: w.name || null, color: w.color || null, data: tx.json(w) }));
+    const ids = rows.map((r) => r.id);
     if (rows.length) {
       await tx`insert into ${tx(TABLE)} ${tx(rows, 'id', 'name', 'color', 'data')}
         on conflict (id) do update set name = excluded.name, color = excluded.color,
@@ -148,6 +149,7 @@ async function writeCave(request, wines) {
         where ${tx(TABLE)}.data is distinct from excluded.data`;
     }
     await tx`delete from ${tx(TABLE)} where not (id = any(${ids}::text[]))`;
-  });
+  }));
+  console.log(`PUT ${TABLE} : ${wines.length} vins en ${Date.now() - t} ms`);
   return json(request, 200, { savedAt: new Date().toISOString() });
 }

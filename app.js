@@ -434,12 +434,16 @@ const saveCloud = () => localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud));
 const normCode = (c) => (c || '').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, '');
 
 async function api(method, body) {
+  // Au-delà de 20 s sans réponse, on abandonne (sinon « Synchronisation… » resterait affiché).
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
   const res = await fetch(CLOUD_URL, {
     method,
     cache: 'no-store',
+    signal: ctrl.signal,
     headers: { 'x-cave-code': cloud.code, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  }).finally(() => clearTimeout(timer));
   const data = await res.json().catch(() => null);
   if (!data) {
     // Réponse qui ne vient pas de notre fonction (page de connexion Vercel, adresse absente…).
