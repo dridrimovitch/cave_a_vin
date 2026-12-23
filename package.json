@@ -2,8 +2,8 @@
   "name": "cave-a-vin",
   "private": true,
   "type": "module",
-  "description": "Ma cave à vin : app web + sauvegarde en ligne (Vercel Blob)",
+  "description": "Ma cave à vin : app web + sauvegarde en ligne (Supabase)",
   "dependencies": {
-    "@vercel/blob": "^3.0.0"
+    "postgres": "^4.3.0"
   }
 }
