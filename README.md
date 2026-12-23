@@ -14,11 +14,13 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 
 Les vins sont gardés dans le téléphone **et** en ligne, dans une base de données Supabase (offre gratuite), reliée au projet Vercel par l'intégration Supabase de Vercel.
 
-- `api/cave.js` : petite fonction Vercel qui lit (`GET /api/cave`) et enregistre (`PUT /api/cave`) toute la cave. Une ligne par vin dans la table `wines` (créée toute seule au premier appel) ; les déploiements d'aperçu utilisent la table `wines_apercu` pour ne pas toucher à la vraie cave.
+- `api/cave.js` : petite fonction Vercel qui lit (`GET /api/cave`) et enregistre (`PUT /api/cave`) la cave. Une ligne par vin dans la table `wines` (créée toute seule au premier appel) ; les déploiements d'aperçu utilisent la table `wines_apercu` pour ne pas toucher à la vraie cave.
+- Fusion vin par vin : pour chaque vin, la version modifiée le plus récemment l'emporte (`changed_at`). Un vin n'est effacé que s'il a été supprimé dans l'app après sa dernière modification ; la ligne est alors gardée avec `deleted_at` rempli, pour qu'un appareil resté avec une copie ancienne ne le fasse pas revenir. Un appareil en retard ne peut donc ni effacer ni écraser les vins ajoutés ou modifiés ailleurs.
+- Diagnostic sans code : `GET /api/cave?check` dit si les réglages sont présents et si la base répond (sans aucune donnée).
 - Connexion à la base : variable `POSTGRES_URL`, ajoutée par l'intégration Supabase. La table a la sécurité par ligne (RLS) activée sans règle : seule la fonction peut la lire.
 - Chaque appel doit porter le code secret, comparé à la variable d'environnement `CAVE_CODE` du projet Vercel.
-- Dans l'app : menu ⋮ → « Activer la sauvegarde en ligne », entrer le code. À la première activation, les vins du téléphone et ceux déjà en ligne sont réunis (pour un même vin, la version modifiée le plus récemment l'emporte).
-- Ensuite, chaque changement est envoyé en ligne ; à l'ouverture, l'app relit la cave en ligne. Hors ligne, les changements attendent le retour du réseau.
+- Dans l'app : menu ⋮ → « Activer la sauvegarde en ligne », entrer le code. À la première activation, les vins du téléphone et ceux déjà en ligne sont réunis.
+- Ensuite, chaque changement (et chaque suppression) est envoyé en ligne, et la base renvoie la cave réunie ; à l'ouverture, l'app relit la cave en ligne. Hors ligne, les changements attendent le retour du réseau.
 - Depuis GitHub Pages, l'app appelle l'adresse Vercel (`caveavin-kappa.vercel.app`), autorisée dans `api/cave.js`.
 
 ## Fonctions (v1)

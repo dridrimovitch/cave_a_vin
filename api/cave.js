@@ -2,7 +2,11 @@
 // Une ligne par vin dans la table `wines` (table `wines_apercu` pour les aperçus,
 // pour ne jamais toucher la vraie cave pendant un test).
 //   GET /api/cave  -> { wines, savedAt }
-//   PUT /api/cave  <- { wines }   (remplace toute la cave) -> { savedAt }
+//   PUT /api/cave  <- { wines, deleted: [{ id, at }] }  -> { wines, savedAt }
+//     Fusion vin par vin : la version la plus récente (updatedAt) l'emporte, et un vin
+//     n'est effacé que s'il est signalé comme supprimé après sa dernière modification.
+//     Un appareil avec une copie ancienne ne peut donc ni effacer ni écraser des vins
+//     ajoutés ou modifiés ailleurs.
 // Chaque appel doit porter le code secret (en-tête x-cave-code), comparé à
 // la variable d'environnement CAVE_CODE réglée dans Vercel.
 // La connexion à Supabase vient de POSTGRES_URL, ajoutée par l'intégration
@@ -30,13 +34,19 @@ async function withDb(work) {
     if (!tableReady) {
       // Crée la table au premier appel. RLS activé sans règle : la table n'est pas
       // lisible par l'API publique de Supabase, seulement par cette fonction.
+      // changed_at : date de modification du vin (côté app) ; deleted_at : date de suppression
+      // (la ligne est gardée comme trace, pour qu'un vieil appareil ne le fasse pas revenir).
       await sql`create table if not exists ${sql(TABLE)} (
         id text primary key,
         name text,
         color text,
         data jsonb not null,
+        changed_at timestamptz not null default 'epoch',
+        deleted_at timestamptz,
         updated_at timestamptz not null default now()
       )`;
+      await sql`alter table ${sql(TABLE)} add column if not exists changed_at timestamptz not null default 'epoch'`;
+      await sql`alter table ${sql(TABLE)} add column if not exists deleted_at timestamptz`;
       await sql`alter table ${sql(TABLE)} enable row level security`;
       tableReady = true;
     }
@@ -111,13 +121,20 @@ export async function GET(request) {
   }
 }
 
+const readWines = (s) => s`select data, updated_at from ${s(TABLE)} where deleted_at is null order by name`;
+const lastSave = (rows) => rows.reduce((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null);
+
 async function readCave(request) {
   const t = Date.now();
-  const rows = await withDb((s) => s`select data, updated_at from ${s(TABLE)} order by name`);
+  const rows = await withDb(readWines);
   console.log(`GET ${TABLE} : ${rows.length} vins en ${Date.now() - t} ms`);
-  const savedAt = rows.reduce((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null);
-  return json(request, 200, { wines: rows.map((r) => r.data), savedAt });
+  return json(request, 200, { wines: rows.map((r) => r.data), savedAt: lastSave(rows) });
 }
+
+const isoOrEpoch = (v) => {
+  const t = Date.parse(v || '');
+  return new Date(Number.isNaN(t) ? 0 : t).toISOString();
+};
 
 export async function PUT(request) {
   const denied = guard(request);
@@ -130,26 +147,34 @@ export async function PUT(request) {
   }
   const wines = body && Array.isArray(body.wines) ? body.wines.filter((w) => w && typeof w.id === 'string') : null;
   if (!wines) return json(request, 400, { error: 'Liste de vins attendue.' });
+  const deleted = (Array.isArray(body.deleted) ? body.deleted : []).filter((d) => d && typeof d.id === 'string');
   try {
-    return await writeCave(request, wines);
+    return await writeCave(request, wines, deleted);
   } catch (e) {
     return dbFailed(request, e);
   }
 }
 
-async function writeCave(request, wines) {
+async function writeCave(request, wines, deleted) {
   const t = Date.now();
-  await withDb((s) => s.begin(async (tx) => {
-    const rows = wines.map((w) => ({ id: w.id, name: w.name || null, color: w.color || null, data: tx.json(w) }));
-    const ids = rows.map((r) => r.id);
-    if (rows.length) {
-      await tx`insert into ${tx(TABLE)} ${tx(rows, 'id', 'name', 'color', 'data')}
-        on conflict (id) do update set name = excluded.name, color = excluded.color,
-          data = excluded.data, updated_at = now()
-        where ${tx(TABLE)}.data is distinct from excluded.data`;
+  const rows = await withDb((s) => s.begin(async (tx) => {
+    if (wines.length) {
+      const rows = wines.map((w) => ({
+        id: w.id, name: w.name || null, color: w.color || null, data: tx.json(w), changed_at: isoOrEpoch(w.updatedAt),
+      }));
+      await tx`insert into ${tx(TABLE)} ${tx(rows, 'id', 'name', 'color', 'data', 'changed_at')}
+        on conflict (id) do update set name = excluded.name, color = excluded.color, data = excluded.data,
+          changed_at = excluded.changed_at, deleted_at = null, updated_at = now()
+        where excluded.changed_at > ${tx(TABLE)}.changed_at
+          and (${tx(TABLE)}.deleted_at is null or excluded.changed_at > ${tx(TABLE)}.deleted_at)`;
     }
-    await tx`delete from ${tx(TABLE)} where not (id = any(${ids}::text[]))`;
+    if (deleted.length) {
+      await tx`update ${tx(TABLE)} as t set deleted_at = d.at, updated_at = now()
+        from unnest(${deleted.map((d) => d.id)}::text[], ${deleted.map((d) => isoOrEpoch(d.at))}::timestamptz[]) as d(id, at)
+        where t.id = d.id and t.deleted_at is null and t.changed_at <= d.at`;
+    }
+    return readWines(tx);
   }));
-  console.log(`PUT ${TABLE} : ${wines.length} vins en ${Date.now() - t} ms`);
-  return json(request, 200, { savedAt: new Date().toISOString() });
+  console.log(`PUT ${TABLE} : ${wines.length} vins reçus, ${deleted.length} suppressions, ${rows.length} en base, ${Date.now() - t} ms`);
+  return json(request, 200, { wines: rows.map((r) => r.data), savedAt: new Date().toISOString() });
 }

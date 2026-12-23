@@ -27,12 +27,31 @@ function loadWines() {
   }
 }
 
+// À chaque enregistrement on repère ce qui a changé depuis la dernière fois :
+// - un vin nouveau, revenu ou modifié sans date plus récente (annulation, import) reçoit la date du jour,
+//   pour que la sauvegarde en ligne le prenne bien comme le plus récent ;
+// - un vin disparu est noté comme supprimé (envoyé ensuite à la base).
 function saveWines() {
+  const now = new Date().toISOString();
+  const ids = new Set();
+  for (const w of wines) {
+    ids.add(w.id);
+    const prev = prevById.get(w.id);
+    if (prev === JSON.stringify(w)) continue;
+    // Vin nouveau ou revenu (annulation d'une suppression), ou modifié sans date plus récente.
+    if (!prev || !w.updatedAt || w.updatedAt <= JSON.parse(prev).updatedAt) w.updatedAt = now;
+    delete cloud.deleted[w.id];
+  }
+  for (const id of prevById.keys()) if (!ids.has(id)) cloud.deleted[id] = now;
+  rememberWines();
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, wines }));
   cloudChanged();
 }
 
 let wines = loadWines();
+let prevById;
+const rememberWines = () => { prevById = new Map(wines.map((w) => [w.id, JSON.stringify(w)])); };
+rememberWines();
 
 const newId = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -421,10 +440,15 @@ const CLOUD_URL = location.hostname.endsWith('github.io') ? 'https://caveavin-ka
 
 // code : code secret ; linked : déjà fusionné une fois avec la cave en ligne ;
 // dirty : changements pas encore envoyés ; savedAt : dernière sauvegarde réussie.
+// code : code secret ; linked : déjà relié une fois à la cave en ligne ;
+// dirty : changements pas encore envoyés ; deleted : vins supprimés à signaler (id -> date) ;
+// savedAt : dernière sauvegarde réussie.
+const CLOUD_DEFAULT = { code: '', linked: false, dirty: false, deleted: {}, savedAt: null };
 let cloud = (() => {
-  try { return { code: '', linked: false, dirty: false, savedAt: null, ...JSON.parse(localStorage.getItem(CLOUD_KEY)) }; }
-  catch { return { code: '', linked: false, dirty: false, savedAt: null }; }
+  try { return { ...CLOUD_DEFAULT, ...JSON.parse(localStorage.getItem(CLOUD_KEY)) }; }
+  catch { return { ...CLOUD_DEFAULT }; }
 })();
+cloud.deleted = cloud.deleted || {};
 let cloudState = cloud.code ? 'idle' : 'off'; // off | idle | busy | offline | error
 let cloudError = '';
 let pushTimer;
@@ -478,66 +502,71 @@ function cloudChanged() {
   renderCloud();
 }
 
-async function pushCloud() {
-  if (!cloud.code || !cloud.linked) return;
-  clearTimeout(pushTimer);
-  cloudState = 'busy';
-  renderCloud();
-  const sent = JSON.stringify(wines);
-  try {
-    const r = await api('PUT', { wines });
-    cloud.savedAt = r.savedAt;
-    if (JSON.stringify(wines) === sent) cloud.dirty = false; // sinon un nouvel envoi suit
-    saveCloud();
-    cloudState = 'idle';
-    renderCloud();
-  } catch (e) { cloudFailed(e); }
-}
-
-// Fusion par vin : on garde la version modifiée le plus récemment.
-function mergeWines(a, b) {
-  const byId = new Map(a.map((w) => [w.id, w]));
-  for (const w of b) {
-    const o = byId.get(w.id);
-    if (!o || (w.updatedAt || '') > (o.updatedAt || '')) byId.set(w.id, w);
-  }
-  return [...byId.values()];
-}
-
+// Remplace les vins affichés par ceux de la base (sans les compter comme des changements).
 function setWines(list) {
   wines = list;
+  rememberWines();
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, wines }));
   refreshChoices();
   render();
 }
 
+// Envoie les vins du téléphone et les suppressions. La base garde, vin par vin, la version
+// la plus récente, n'efface que les vins supprimés explicitement, et renvoie la cave à jour.
+let pushing = null;
+async function pushCloud() {
+  if (!cloud.code) return;
+  clearTimeout(pushTimer);
+  if (pushing) return pushing.then(() => cloud.dirty && pushCloud());
+  pushing = (async () => {
+    cloudState = 'busy';
+    renderCloud();
+    const sentWines = JSON.stringify(wines);
+    const deleted = Object.entries(cloud.deleted).map(([id, at]) => ({ id, at }));
+    try {
+      const r = await api('PUT', { wines, deleted });
+      for (const d of deleted) if (cloud.deleted[d.id] === d.at) delete cloud.deleted[d.id];
+      cloud.savedAt = r.savedAt;
+      if (JSON.stringify(wines) === sentWines) {
+        cloud.dirty = Object.keys(cloud.deleted).length > 0;
+        setWines(r.wines); // la cave réunie (avec les ajouts faits ailleurs)
+      }
+      saveCloud();
+      cloudState = 'idle';
+      renderCloud();
+    } catch (e) { cloudFailed(e); }
+  })();
+  try { await pushing; } finally { pushing = null; }
+  if (cloud.dirty && cloudState === 'idle') pushTimer = setTimeout(pushCloud, 1200);
+}
+
 async function pullCloud() {
   if (!cloud.code) return renderCloud();
+  if (!cloud.linked || cloud.dirty) {
+    // Première connexion de cet appareil, ou changements pas encore envoyés :
+    // l'envoi réunit les vins du téléphone et ceux en ligne.
+    const first = !cloud.linked;
+    const before = wines.length;
+    cloud.linked = true;
+    saveCloud();
+    await pushCloud();
+    if (first && cloudState === 'idle') {
+      toast(before ? `Cave sauvegardée en ligne (${plural(wines.length, 'vin', 'vins')})` : `Cave récupérée (${plural(wines.length, 'vin', 'vins')})`);
+    }
+    return;
+  }
+  if (pushing) return;
   cloudState = 'busy';
   renderCloud();
   try {
     const r = await api('GET');
-    if (!cloud.linked) {
-      // Première connexion de cet appareil : on réunit les vins du téléphone et ceux en ligne.
-      const before = wines.length;
-      setWines(mergeWines(r.wines, wines));
-      cloud.linked = true;
-      cloud.dirty = true;
-      saveCloud();
-      await pushCloud();
-      if (cloudState === 'idle') {
-        toast(before ? `Cave sauvegardée en ligne (${plural(wines.length, 'vin', 'vins')})` : `Cave récupérée (${plural(wines.length, 'vin', 'vins')})`);
-      }
-    } else if (cloud.dirty) {
-      // Des changements faits hors ligne : on les envoie.
-      await pushCloud();
-    } else {
+    if (!cloud.dirty) {
       setWines(r.wines);
       cloud.savedAt = r.savedAt;
       saveCloud();
-      cloudState = 'idle';
-      renderCloud();
     }
+    cloudState = 'idle';
+    renderCloud();
   } catch (e) { cloudFailed(e); }
 }
 
