@@ -20,15 +20,6 @@
   <div class="app">
     <header>
       <h1 id="title">Une quille<br>pour ce soir&nbsp;?</h1>
-      <button id="menu-btn" class="icon-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋮</button>
-      <div id="menu" class="menu" hidden>
-        <p id="cloud-status" class="cloud-status"></p>
-        <button id="cloud-btn">Activer la sauvegarde en ligne</button>
-        <button id="export-btn">Exporter (sauvegarde)</button>
-        <label class="menu-item">Importer une sauvegarde
-          <input id="import-input" type="file" accept="application/json,.json" hidden>
-        </label>
-      </div>
     </header>
 
     <section class="counts" id="counts" aria-live="polite"></section>
@@ -43,7 +34,10 @@
       <button id="add-btn" class="tab-add" aria-label="Ajouter un vin">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
-      <span aria-hidden="true"></span>
+      <button class="tab" id="settings-btn" aria-label="Réglages">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
+        <span>Réglages</span>
+      </button>
     </nav>
   </div>
 
@@ -84,6 +78,29 @@
         <button type="submit" class="primary">Enregistrer</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="settings">
+    <div class="sheet">
+      <h2>Réglages</h2>
+      <section>
+        <h3>Sauvegarde en ligne</h3>
+        <p id="cloud-status" class="cloud-status"></p>
+        <button type="button" id="cloud-btn">Activer la sauvegarde en ligne</button>
+      </section>
+      <section>
+        <h3>Copie de secours</h3>
+        <p class="hint">Un fichier avec tous vos vins, à garder où vous voulez.</p>
+        <button type="button" id="export-btn">Exporter (télécharger une copie)</button>
+        <label class="btn">Importer une copie
+          <input id="import-input" type="file" accept="application/json,.json" hidden>
+        </label>
+      </section>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" id="settings-close" class="primary">Fermer</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="cloud-dialog">

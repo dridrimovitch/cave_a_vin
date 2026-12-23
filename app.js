@@ -379,21 +379,13 @@ $('#delete-btn').addEventListener('click', () => {
   toast(`« ${w.name} » supprimé`, undo);
 });
 
-/* ---------- Menu : export / import ---------- */
+/* ---------- Réglages : sauvegarde en ligne, export / import ---------- */
 
-const menuBtn = $('#menu-btn');
-const menu = $('#menu');
-menuBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  menu.hidden = !menu.hidden;
-  menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
-});
-document.addEventListener('click', (e) => {
-  if (!menu.hidden && !menu.contains(e.target)) {
-    menu.hidden = true;
-    menuBtn.setAttribute('aria-expanded', 'false');
-  }
-});
+const settings = $('#settings');
+const settingsBtn = $('#settings-btn');
+settingsBtn.addEventListener('click', () => settings.showModal());
+$('#settings-close').addEventListener('click', () => settings.close());
+settings.addEventListener('click', (e) => { if (e.target === settings) settings.close(); }); // toucher hors du panneau
 
 $('#export-btn').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), wines }, null, 2)], {
@@ -404,14 +396,13 @@ $('#export-btn').addEventListener('click', () => {
   a.download = `cave-a-vin-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  menu.hidden = true;
 });
 
 $('#import-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
-  menu.hidden = true;
   if (!file) return;
+  settings.close();
   try {
     const data = JSON.parse(await file.text());
     const list = Array.isArray(data) ? data : data.wines;
@@ -591,12 +582,12 @@ function renderCloud() {
   $('#cloud-status').textContent = cloudText();
   $('#cloud-status').className = 'cloud-status ' + (warn ? 'warn' : cloudState === 'offline' || cloud.dirty ? 'wait' : 'ok');
   $('#cloud-btn').textContent = cloud.code ? 'Changer le code' : 'Activer la sauvegarde en ligne';
-  menuBtn.classList.toggle('alert', warn);
+  settingsBtn.classList.toggle('alert', warn);
 }
 
 const cloudDialog = $('#cloud-dialog');
 $('#cloud-btn').addEventListener('click', () => {
-  menu.hidden = true;
+  settings.close();
   $('#cloud-error').hidden = true;
   $('#cloud-form').elements.code.value = '';
   cloudDialog.showModal();
