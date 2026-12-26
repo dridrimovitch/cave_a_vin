@@ -814,7 +814,7 @@ $('#wish-btn').addEventListener('click', () => {
   render();
   els.wishes.scrollTop = 0;
 });
-els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish'); });
+els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish', false); });
 els.wishes.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1056,7 +1056,6 @@ function setFormMode(mode) {
   const f = els.form;
   for (const el of f.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
   const isNew = !f.elements.id.value;
-  $('#form-dest').hidden = !isNew;
   for (const b of $('#form-dest').children) b.setAttribute('aria-pressed', b.dataset.dest === mode);
   $('#form-title').textContent = mode === 'buy' ? 'Il entre en cave'
     : !isNew ? (mode === 'wish' ? 'Modifier le souhait' : 'Modifier le vin')
@@ -1067,7 +1066,8 @@ function setFormMode(mode) {
 }
 $('#form-dest').addEventListener('click', (e) => { if (e.target.dataset.dest) setFormMode(e.target.dataset.dest); });
 
-function openForm(w, mode = 'cave') {
+// choose : pour un nouveau vin, laisse choisir entre la cave et les souhaits.
+function openForm(w, mode = 'cave', choose = !w) {
   const f = els.form;
   f.reset();
   $('#form-error').hidden = true;
@@ -1084,6 +1084,7 @@ function openForm(w, mode = 'cave') {
     f.elements.price.value = '';
     if (w.price != null) f.elements.price.placeholder = `vu à ${w.price.toLocaleString('fr-FR')} €`;
   }
+  $('#form-dest').hidden = !choose;
   setFormMode(mode);
   $('#grape-list').innerHTML = '';
   const grapes = w?.grapes?.length ? w.grapes : [''];
