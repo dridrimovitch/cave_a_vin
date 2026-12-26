@@ -672,9 +672,9 @@ function statsDrunk() {
     })))}` : ''}`);
 }
 
-function statsBudget(stock) {
+function statsValue(stock) {
   const priced = stock.filter((w) => w.price != null);
-  const title = 'Budget';
+  const title = 'Valeur';
   const n = sum(priced);
   if (!n) return statsCard(title, `<p class="hint">Indiquez le prix de vos vins pour voir la valeur de la cave.</p>`);
   const worth = (ws) => ws.reduce((s, w) => s + w.price * w.quantity, 0);
@@ -682,7 +682,7 @@ function statsBudget(stock) {
   const missing = sum(stock) - n;
   const rows = shownColors().map((v) => ({ v, bg: COLOR_INFO[v].bg, n: worth(priced.filter((w) => colorOf(w) === v)) }))
     .filter((r) => r.n).sort((a, b) => b.n - a.n).map((r) => ({ ...r, text: euros(r.n) }));
-  return statsCard(title, `<dl class="money"><div><dt>Valeur de la cave</dt><dd>${euros(total)}</dd></div><div><dt>Prix moyen d'une quille</dt><dd>${euros(total / n, 2)}</dd></div></dl>
+  return statsCard(title, `<dl class="money"><div><dt>Total de la cave</dt><dd>${euros(total)}</dd></div><div><dt>Prix moyen d'une quille</dt><dd>${euros(total / n, 2)}</dd></div></dl>
     ${rows.length > 1 ? colorBand(rows) + colorKey(rows) : ''}
     <p class="hint">Au prix d'achat, pour les quilles encore en cave.${missing ? ` ${plural(missing, 'quille', 'quilles')} sans prix, non ${missing > 1 ? 'comptées' : 'comptée'}.` : ''}</p>`);
 }
@@ -698,7 +698,7 @@ function renderStats() {
   els.stats.innerHTML = (stock.length
     ? statsAhead(stock) + statsStock(stock)
     : statsCard('La cave est vide', '<p class="hint">Ajoutez un vin avec le bouton + pour voir vos statistiques.</p>')) +
-    statsDrunk() + (stock.length ? statsBudget(stock) : '');
+    statsDrunk() + (stock.length ? statsValue(stock) : '');
   const pills = els.stats.querySelector('.pills');
   if (pills) pills.scrollLeft = scrolled;
 }
