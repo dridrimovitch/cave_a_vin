@@ -88,7 +88,6 @@ function drinkLabel(w) {
 
 const $ = (sel) => document.querySelector(sel);
 const norm = (s) => (s || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const euro = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 const esc = (s) =>
   (s ?? '').toString().replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -202,14 +201,12 @@ function detail(v, ws) {
   const stock = inStock(ws);
   const hasEmpty = ws.some((w) => !(w.quantity > 0));
   if (filter === 'empty' && !hasEmpty) filter = 'all';
-  const value = stock.reduce((s, w) => s + (w.price || 0) * w.quantity, 0);
   const list = (filter === 'empty' ? ws.filter((w) => !(w.quantity > 0)) : stock.filter((w) => filter === 'all' || drinkStatus(w) === filter))
     .sort((a, b) => ORDER[drinkStatus(a)] - ORDER[drinkStatus(b)] || (a.drinkUntil || 9999) - (b.drinkUntil || 9999) || (a.name || '').localeCompare(b.name || '', 'fr'));
   const cols = shownColors();
   const next = cols[(cols.indexOf(v) + 1) % cols.length];
   const f = (k, l) => `<button data-f="${k}" aria-pressed="${filter === k}">${l}</button>`;
-  return `${value ? `<div class="value"><b>${euro(value)}</b><span>de valeur en cave</span></div>` : ''}
-    <div class="seg" role="group" aria-label="Filtrer">${f('all', 'Toutes')}${f('ready', 'À boire')}${f('wait', 'À garder')}${hasEmpty ? f('empty', 'Épuisés') : ''}</div>
+  return `<div class="seg" role="group" aria-label="Filtrer">${f('all', 'Toutes')}${f('ready', 'À boire')}${f('wait', 'À garder')}${hasEmpty ? f('empty', 'Épuisés') : ''}</div>
     <ul class="wines">${list.map((w) => {
       const s = drinkStatus(w);
       const x = expanded === w.id;
