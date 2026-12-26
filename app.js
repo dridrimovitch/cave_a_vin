@@ -733,6 +733,7 @@ function openForm(w) {
   f.querySelector('[type=submit]').disabled = false;
   renderFormPhoto();
   els.dialog.showModal();
+  els.dialog.scrollTop = 0; // toujours ouvrir en haut, même après une saisie plus bas
   if (!w) f.elements.name.focus();
 }
 
@@ -781,7 +782,7 @@ els.form.addEventListener('submit', (e) => {
   toast(id ? 'Vin modifié' : 'Ajouté à la cave');
 });
 
-$('#cancel-btn').addEventListener('click', () => els.dialog.close());
+for (const b of ['#cancel-btn', '#form-close']) $(b).addEventListener('click', () => els.dialog.close());
 
 $('#delete-btn').addEventListener('click', () => {
   const id = els.form.elements.id.value;

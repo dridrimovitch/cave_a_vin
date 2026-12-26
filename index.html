@@ -50,7 +50,12 @@
 
   <dialog id="dialog">
     <form id="form" method="dialog">
-      <h2 id="form-title">Ajouter un vin</h2>
+      <div class="form-top">
+        <h2 id="form-title">Ajouter un vin</h2>
+        <button type="button" id="form-close" class="close-x" aria-label="Fermer sans enregistrer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
       <input type="hidden" name="id">
       <fieldset id="photo-field" class="photo-field">
         <legend>Photo de l'étiquette</legend>
