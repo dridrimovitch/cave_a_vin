@@ -320,3 +320,17 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 .money dt { font-size: .88rem; color: var(--muted); }
 .money dd { margin: 2px 0 0; font: 400 1.5rem/1.15 var(--display); color: var(--wine); white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Liste de souhaits : accès en haut à droite, cartes à la couleur du vin */
+.wish-tab { position: absolute; top: max(calc(env(safe-area-inset-top) - 8px), 36px); right: 14px; padding: 0 6px; min-width: 60px; }
+.wish-tab b { position: absolute; top: -5px; left: calc(50% + 5px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--wine); color: #fff; font-size: .7rem; line-height: 18px; text-align: center; }
+.wish-tab[aria-current=page] svg { fill: currentColor; }
+.counts button { border: 0; border-radius: 22px; background: var(--ink); color: var(--bg); font-weight: 600; cursor: pointer; }
+.wishes .pills { margin-bottom: 10px; }
+.wish { --fg: #2B2523; --line: rgba(43,37,35,.22); background: var(--c); color: var(--fg); }
+.wish.dark { --fg: #FBF3EC; --line: rgba(255,255,255,.3); }
+.wish .row small { opacity: 1; }
+.wish .more dt { opacity: 1; }
+.wish .more dd { font-weight: 600; }
+.seen-price { grid-column: 2; grid-row: 1 / 4; font-weight: 700; white-space: nowrap; }
+.dest { grid-template-columns: 1fr 1fr; }

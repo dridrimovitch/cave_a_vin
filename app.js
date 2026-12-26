@@ -118,7 +118,7 @@ const STATUS = { ready: 'À boire', wait: 'À garder', past: 'Apogée dépassée
 const quilles = (n) => (n > 1 ? 'quilles' : 'quille');
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
-let view = 'cave';    // cave | carnet | stats
+let view = 'cave';    // cave | carnet | stats | souhaits
 let open = '';        // couleur de la tuile ouverte ('' = accueil)
 let filter = 'all';   // all | ready | wait | empty
 let expanded = null;  // id du vin déplié
@@ -127,6 +127,7 @@ const els = {
   stack: $('#stack'),
   journal: $('#journal'),
   stats: $('#stats'),
+  wishes: $('#wishes'),
   counts: $('#counts'),
   title: $('#title'),
   dialog: $('#dialog'),
@@ -135,7 +136,10 @@ const els = {
 for (const c of COLORS) els.form.elements.color.add(new Option(c.label, c.value));
 
 const colorOf = (w) => (COLOR_INFO[w.color] ? w.color : 'autre');
-const ofColor = (v) => wines.filter((w) => colorOf(w) === v);
+// Un souhait est un vin repéré mais pas encore acheté (`wish: true`) : il n'est jamais compté dans la cave.
+const cellar = () => wines.filter((w) => !w.wish);
+const wishList = () => wines.filter((w) => w.wish);
+const ofColor = (v) => cellar().filter((w) => colorOf(w) === v);
 const inStock = (ws) => ws.filter((w) => w.quantity > 0);
 const sum = (ws) => ws.reduce((s, w) => s + (w.quantity || 0), 0);
 const readyCount = (ws) => sum(inStock(ws).filter((w) => drinkStatus(w) === 'ready'));
@@ -164,13 +168,16 @@ function render() {
   els.stack.hidden = view !== 'cave';
   els.journal.hidden = view !== 'carnet';
   els.stats.hidden = view !== 'stats';
-  for (const [id, v] of [['#home-btn', 'cave'], ['#journal-btn', 'carnet'], ['#stats-btn', 'stats']]) {
+  els.wishes.hidden = view !== 'souhaits';
+  renderWishButton();
+  for (const [id, v] of [['#home-btn', 'cave'], ['#journal-btn', 'carnet'], ['#stats-btn', 'stats'], ['#wish-btn', 'souhaits']]) {
     if (v === view) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   }
   if (view === 'carnet') return renderJournal();
   if (view === 'stats') return renderStats();
-  const all = inStock(wines);
+  if (view === 'souhaits') return renderWishes();
+  const all = inStock(cellar());
   const info = COLOR_INFO[open];
   els.title.innerHTML = info ? `Ce soir,<br>${esc(info.ask)}&nbsp;?` : 'Une quille<br>pour ce soir&nbsp;?';
   const scope = info ? inStock(ofColor(open)) : all;
@@ -223,6 +230,7 @@ function detail(v, ws) {
         <div class="more">
           <dl>
             <dt>Garde</dt><dd>${STATUS[s]}${w.drinkFrom || w.drinkUntil ? ` (${w.drinkFrom || '…'}–${w.drinkUntil || '…'})` : ''}</dd>
+            ${w.seenAt ? `<dt>Repéré</dt><dd>${esc(w.seenAt)}</dd>` : ''}
             ${w.region ? `<dt>Région</dt><dd>${esc(w.region)}</dd>` : ''}
             ${w.grapes?.length ? `<dt>${w.grapes.length > 1 ? 'Cépages' : 'Cépage'}</dt><dd>${w.grapes.map(esc).join(', ')}</dd>` : ''}
             ${w.price != null ? `<dt>Prix</dt><dd>${esc(w.price.toLocaleString('fr-FR'))} € la quille</dd>` : ''}
@@ -284,7 +292,7 @@ els.stack.addEventListener('click', (e) => {
 });
 
 $('#home-btn').addEventListener('click', () => go(''));
-$('#add-btn').addEventListener('click', () => openForm(null));
+$('#add-btn').addEventListener('click', () => openForm(null, view === 'souhaits' ? 'wish' : 'cave'));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('dialog[open]')) go(''); });
 
 /* ---------- Carnet : quilles ouvertes et dégustations ---------- */
@@ -688,7 +696,7 @@ function statsValue(stock) {
 }
 
 function renderStats() {
-  const stock = inStock(wines);
+  const stock = inStock(cellar());
   const n = sum(stock);
   els.title.innerHTML = 'La cave<br>en chiffres';
   els.counts.innerHTML =
@@ -738,6 +746,87 @@ els.stats.addEventListener('click', (e) => {
   else if ('byAll' in d) statsAll = true;
   render();
   if (focus) els.stats.querySelector(focus)?.focus({ preventScroll: true });
+});
+
+/* ---------- Liste de souhaits ---------- */
+
+// Un souhait est une fiche de vin comme une autre, avec `wish: true`, zéro quille et `seenAt` (où il a
+// été repéré). Il suit donc le même chemin que les vins : photo, sauvegarde en ligne, export.
+let wishColor = '';
+let wishOpen = null; // id du souhait déplié
+
+function renderWishButton() {
+  const n = wishList().length;
+  $('#wish-count').textContent = n;
+  $('#wish-count').hidden = !n;
+  $('#wish-btn').setAttribute('aria-label', `Liste de souhaits${n ? ` (${plural(n, 'vin', 'vins')})` : ''}`);
+}
+
+function renderWishes() {
+  const all = wishList().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const colors = COLORS.map((c) => c.value).filter((v) => all.some((w) => colorOf(w) === v));
+  if (!colors.includes(wishColor)) wishColor = '';
+  const list = all.filter((w) => !wishColor || colorOf(w) === wishColor);
+  els.title.innerHTML = 'Les quilles<br>à trouver';
+  els.counts.innerHTML =
+    `<div><b>${list.length}</b><span>${list.length > 1 ? 'vins<br>repérés' : 'vin<br>repéré'}</span></div>` +
+    '<button type="button" data-wish-add>+ Noter un vin</button>';
+  const scrolled = els.wishes.querySelector('.pills')?.scrollLeft || 0;
+  els.wishes.innerHTML = (colors.length > 1 ? `<div class="pills" role="group" aria-label="Filtrer par couleur">${colors.map((v) =>
+    `<button data-wc="${v}" aria-pressed="${v === wishColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>` : '') +
+    (list.length ? `<ul class="wines">${list.map(wishCard).join('')}</ul>`
+      : '<p class="none">Un vin vous a plu au restaurant ou chez un ami&nbsp;? Notez-le ici, avec une photo de l\'étiquette. Le jour où vous l\'achetez, il passe dans la cave en un geste.</p>');
+  const pills = els.wishes.querySelector('.pills');
+  if (pills) pills.scrollLeft = scrolled;
+}
+
+function wishCard(w) {
+  const ci = COLOR_INFO[colorOf(w)];
+  const x = wishOpen === w.id;
+  const sub = [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
+  const facts = [
+    ['Noté le', w.createdAt ? new Date(w.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : ''],
+    ['Région', w.region],
+    [w.grapes?.length > 1 ? 'Cépages' : 'Cépage', (w.grapes || []).join(', ')],
+    ['Notes', w.notes],
+  ].filter(([, v]) => v);
+  return `<li class="wine wish${ci.dark ? ' dark' : ''}${x ? ' x' : ''}" style="--c:${ci.bg}">
+    <div class="line${w.photo ? ' with-photo' : ''}"><button class="row" data-wish="${esc(w.id)}" aria-expanded="${x}">
+      <b>${esc(w.name)} ${w.vintage ? `<span class="y">${esc(w.vintage)}</span>` : ''}</b>
+      ${sub ? `<small>${sub}</small>` : ''}
+      ${w.seenAt ? `<small>Repéré : ${esc(w.seenAt)}</small>` : ''}
+      ${w.price != null ? `<span class="seen-price">${esc(w.price.toLocaleString('fr-FR'))} €</span>` : ''}
+    </button>${thumb(w)}</div>
+    <div class="more">
+      ${facts.length ? `<dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+      <div class="acts">
+        <button data-buy="${esc(w.id)}">Je l'ai acheté</button>
+        <button class="alt" data-wish-edit="${esc(w.id)}">Modifier</button>
+      </div>
+    </div>
+  </li>`;
+}
+
+$('#wish-btn').addEventListener('click', () => {
+  view = 'souhaits';
+  wishColor = '';
+  wishOpen = null;
+  render();
+  els.wishes.scrollTop = 0;
+});
+els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish'); });
+els.wishes.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.photo) return openPhoto(d.photo);
+  const w = wines.find((x) => x.id === (d.buy || d.wishEdit));
+  if (w) return openForm(w, d.buy ? 'buy' : 'wish');
+  if (d.wc) wishColor = d.wc === wishColor ? '' : d.wc;
+  if (d.wish) wishOpen = d.wish === wishOpen ? null : d.wish;
+  render();
+  const focus = d.wc ? `[data-wc="${d.wc}"]` : d.wish ? '.wine.x .row' : '';
+  if (focus) els.wishes.querySelector(focus)?.focus({ preventScroll: true });
 });
 
 /* ---------- Toast avec annulation ---------- */
@@ -939,7 +1028,7 @@ function takeFormPhoto() {
 /* ---------- Formulaire ---------- */
 
 const NUM_FIELDS = ['vintage', 'quantity', 'price', 'drinkFrom', 'drinkUntil'];
-const TEXT_FIELDS = ['name', 'producer', 'appellation', 'region', 'color', 'notes'];
+const TEXT_FIELDS = ['name', 'producer', 'appellation', 'region', 'color', 'notes', 'seenAt'];
 
 // Champs « Cépage 1 », « Cépage 2 »… ; on en ajoute avec le bouton.
 function addGrapeField(value = '') {
@@ -958,17 +1047,44 @@ function addGrapeField(value = '') {
 
 $('#add-grape').addEventListener('click', () => addGrapeField().focus());
 
-function openForm(w) {
+// Le même formulaire sert à trois choses : un vin de la cave (cave), un souhait (wish),
+// ou un souhait acheté qui entre en cave (buy). Chaque champ dit dans quels cas il sert (data-for).
+let formMode = 'cave';
+
+function setFormMode(mode) {
+  formMode = mode;
+  const f = els.form;
+  for (const el of f.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
+  const isNew = !f.elements.id.value;
+  $('#form-dest').hidden = !isNew;
+  for (const b of $('#form-dest').children) b.setAttribute('aria-pressed', b.dataset.dest === mode);
+  $('#form-title').textContent = mode === 'buy' ? 'Il entre en cave'
+    : !isNew ? (mode === 'wish' ? 'Modifier le souhait' : 'Modifier le vin')
+    : mode === 'wish' ? 'Noter un vin' : open ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
+  $('#price-label').textContent = mode === 'wish' ? 'Prix vu (€)' : 'Prix / quille (€)';
+  $('#delete-btn').hidden = isNew || mode === 'buy';
+  f.querySelector('[type=submit]').textContent = mode === 'buy' ? 'Mettre en cave' : 'Enregistrer';
+}
+$('#form-dest').addEventListener('click', (e) => { if (e.target.dataset.dest) setFormMode(e.target.dataset.dest); });
+
+function openForm(w, mode = 'cave') {
   const f = els.form;
   f.reset();
   $('#form-error').hidden = true;
-  $('#form-title').textContent = w ? 'Modifier le vin' : open ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
-  $('#delete-btn').hidden = !w;
   f.elements.id.value = w ? w.id : '';
-  f.elements.color.value = open || 'rouge';
+  f.elements.color.value = (mode === 'wish' ? wishColor : open) || 'rouge';
   if (w) {
     for (const k of [...TEXT_FIELDS, ...NUM_FIELDS]) if (w[k] != null) f.elements[k].value = w[k];
   }
+  f.elements.price.placeholder = '';
+  if (mode === 'buy') {
+    // Le prix vu (souvent au restaurant) n'est pas le prix payé : il est rappelé, pas repris.
+    $('#buy-wine').textContent = [w.name, w.producer].filter(Boolean).join(' · ');
+    f.elements.quantity.value = 1;
+    f.elements.price.value = '';
+    if (w.price != null) f.elements.price.placeholder = `vu à ${w.price.toLocaleString('fr-FR')} €`;
+  }
+  setFormMode(mode);
   $('#grape-list').innerHTML = '';
   const grapes = w?.grapes?.length ? w.grapes : [''];
   for (const g of grapes) addGrapeField(g);
@@ -989,13 +1105,15 @@ function readForm() {
     const v = f[k].value.trim();
     data[k] = v === '' ? null : Number(v);
   }
-  if (data.quantity == null) data.quantity = 0;
+  if (data.quantity == null || formMode === 'wish') data.quantity = 0;
+  if (formMode === 'wish') data.wish = true;
   data.grapes = [...els.form.querySelectorAll('input[name=grape]')].map((i) => i.value.trim()).filter(Boolean);
   return data;
 }
 
 function validate(d) {
   if (!d.name) return 'Le nom est obligatoire.';
+  if (formMode === 'buy' && !(d.quantity > 0)) return 'Indiquez au moins une quille.';
   if (!Number.isInteger(d.quantity) || d.quantity < 0) return 'La quantité doit être un nombre entier positif.';
   if (d.drinkFrom && d.drinkUntil && d.drinkFrom > d.drinkUntil) return 'La fin de la garde doit être après son début.';
   return null;
@@ -1014,16 +1132,24 @@ els.form.addEventListener('submit', (e) => {
   data.photo = takeFormPhoto();
   const id = els.form.elements.id.value;
   const now = new Date().toISOString();
+  const undo = formMode === 'buy' ? snapshot() : null;
   if (id) {
     const w = wines.find((x) => x.id === id);
+    if (undo) delete w.wish;
     Object.assign(w, data, { updatedAt: now });
   } else {
     wines.push({ id: newId(), ...data, createdAt: now, updatedAt: now });
   }
   els.dialog.close();
-  if (!id) { view = 'cave'; open = data.color || 'autre'; filter = 'all'; }
+  if (formMode === 'wish') {
+    if (!id) { view = 'souhaits'; wishColor = ''; wishOpen = null; }
+  } else if (!id) { view = 'cave'; open = data.color || 'autre'; filter = 'all'; }
   update();
-  toast(id ? 'Vin modifié' : 'Ajouté à la cave');
+  if (undo) {
+    showWine(wines.find((x) => x.id === id));
+    toast(`${plural(data.quantity, 'quille ajoutée', 'quilles ajoutées')} à la cave`, () => { undo(); $('#wish-btn').click(); });
+  } else if (formMode === 'wish') toast(id ? 'Souhait modifié' : 'Ajouté aux souhaits');
+  else toast(id ? 'Vin modifié' : 'Ajouté à la cave');
 });
 
 for (const b of ['#cancel-btn', '#form-close']) $(b).addEventListener('click', () => els.dialog.close());

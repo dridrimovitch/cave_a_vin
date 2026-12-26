@@ -27,6 +27,13 @@ Onglet « Stats », calculé à partir des vins et du carnet, sans donnée suppl
 
 Toucher un vin ouvre sa fiche dans sa tuile.
 
+## Liste de souhaits
+
+- Bouton cœur « Souhaits » en haut à droite : les vins repérés mais pas encore achetés, filtrables par couleur. Le bouton + y ajoute un souhait ; ailleurs, le formulaire propose « Dans ma cave » ou « Dans mes souhaits ».
+- « Je l'ai acheté » demande millésime, quantité, prix payé et garde, puis fait passer le vin dans la cave (avec « Annuler »). Le prix vu est rappelé mais pas repris, pour ne pas fausser le budget.
+- Un souhait ne compte ni dans la cave ni dans les statistiques.
+- Données : un souhait est un vin avec `wish: true`, `quantity: 0` et `seenAt` (où il a été repéré). Photo, sauvegarde en ligne et export marchent donc comme pour les autres vins, sans changement de la base.
+
 ## Photo de l'étiquette
 
 - Dans le formulaire : « Prendre une photo » ou « Choisir une photo ». Miniature dans la liste et dans le carnet, photo en grand au toucher.
