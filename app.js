@@ -770,7 +770,7 @@ function renderWishes() {
   els.title.innerHTML = 'Les quilles<br>à trouver';
   els.counts.innerHTML =
     `<div><b>${list.length}</b><span>${list.length > 1 ? 'vins<br>repérés' : 'vin<br>repéré'}</span></div>` +
-    '<button type="button" data-wish-add>+ Noter un vin</button>';
+    '<button type="button" data-wish-add>+ vin cool à trouver</button>';
   const scrolled = els.wishes.querySelector('.pills')?.scrollLeft || 0;
   els.wishes.innerHTML = (colors.length > 1 ? `<div class="pills" role="group" aria-label="Filtrer par couleur">${colors.map((v) =>
     `<button data-wc="${v}" aria-pressed="${v === wishColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>` : '') +
