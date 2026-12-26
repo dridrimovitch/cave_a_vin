@@ -5,7 +5,7 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 ## Design « tuiles » (décembre 2026)
 
 - Accueil : titre « Une quille pour ce soir ? », deux encarts (quilles en cave, quilles à boire) et une tuile par couleur de vin.
-- Toucher une tuile l'ouvre : valeur de la cave, filtres (Toutes, À boire, À garder, Épuisés), liste des vins. Toucher un vin affiche sa fiche avec « J'en ai bu une », « + 1 quille » et « Modifier ».
+- Toucher une tuile l'ouvre : filtres (Toutes, À boire, À garder, Épuisés), liste des vins. Toucher un vin affiche sa fiche avec « J'en ai bu une », « + 1 quille » et « Modifier ».
 - Bouton « + Ajouter un rouge / un blanc… » dans chaque tuile, qui ouvre le formulaire avec la couleur déjà choisie.
 - Polices : Rammetto One (titres), Inter Tight (texte). Mode clair uniquement pour l'instant.
 - La recherche plein texte et le mode sombre de la version précédente ne sont pas repris dans ce design.
@@ -44,7 +44,7 @@ Les vins sont gardés dans le téléphone **et** en ligne, dans une base de donn
 - Boutons **+ / −** sur chaque vin pour ajouter ou retirer une bouteille, avec « Annuler » pendant 5 secondes.
 - Recherche plein texte (sans tenir compte des accents) et filtres par couleur, région et état de garde (à boire, à garder, apogée dépassée).
 - Tri par nom, millésime, urgence à boire ou date d'ajout.
-- Résumé : nombre de bouteilles, de références, de bouteilles prêtes à boire, valeur estimée.
+- Résumé : nombre de bouteilles, de références et de bouteilles prêtes à boire.
 - Export / import d'une sauvegarde JSON (menu ⋮).
 
 ## Lancer en local
