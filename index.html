@@ -20,12 +20,25 @@
   <div class="app">
     <header>
       <h1 id="title">Une quille<br>pour ce soir&nbsp;?</h1>
+      <button class="tab wish-tab" id="wish-btn" aria-label="Liste de souhaits">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.3C6.4 16.3 3.2 13 3.2 9.2A4.7 4.7 0 0 1 12 6.8a4.7 4.7 0 0 1 8.8 2.4c0 3.8-3.2 7.1-8.8 11.1z"/></svg>
+        <span>Souhaits</span>
+        <b id="wish-count" hidden></b>
+      </button>
     </header>
 
     <section class="counts" id="counts" aria-live="polite"></section>
 
     <div class="stack" id="stack"></div>
     <div class="journal" id="journal" hidden></div>
+    <div class="stats" id="stats" hidden></div>
+    <div class="journal wishes" id="wishes" hidden></div>
+
+    <div class="add-scrim" id="add-scrim" hidden></div>
+    <div class="add-menu" id="add-menu" role="group" aria-label="Où ajouter ce vin" hidden>
+      <button type="button" data-dest="cave"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5h4v5.2c0 1.3 2.5 2.6 2.5 5.8v7.5a1.5 1.5 0 0 1-1.5 1.5H9a1.5 1.5 0 0 1-1.5-1.5v-7.5c0-3.2 2.5-4.5 2.5-5.8z"/><path d="M7.5 14h9"/></svg>Dans ma cave</button>
+      <button type="button" data-dest="wish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.3C6.4 16.3 3.2 13 3.2 9.2A4.7 4.7 0 0 1 12 6.8a4.7 4.7 0 0 1 8.8 2.4c0 3.8-3.2 7.1-8.8 11.1z"/></svg>Dans mes souhaits</button>
+    </div>
 
     <nav class="tabbar" aria-label="Menu principal">
       <div class="tabs-left">
@@ -38,13 +51,19 @@
         <span>Carnet</span>
       </button>
       </div>
-      <button id="add-btn" class="tab-add" aria-label="Ajouter un vin">
+      <button id="add-btn" class="tab-add" aria-label="Ajouter un vin" aria-expanded="false" aria-controls="add-menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <div class="tabs-right">
+      <button class="tab" id="stats-btn" aria-label="Statistiques">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5h4V20H4zM10 4h4v16h-4zM16 9h4v11h-4z"/></svg>
+        <span>Stats</span>
       </button>
       <button class="tab" id="settings-btn" aria-label="Réglages">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
         <span>Réglages</span>
       </button>
+      </div>
     </nav>
   </div>
 
@@ -57,7 +76,8 @@
         </button>
       </div>
       <input type="hidden" name="id">
-      <fieldset id="photo-field" class="photo-field">
+      <p id="buy-wine" class="tasting-wine" data-for="buy"></p>
+      <fieldset id="photo-field" class="photo-field" data-for="cave wish">
         <legend>Photo de l'étiquette</legend>
         <img id="photo-preview" alt="Photo choisie" hidden>
         <div class="photo-buttons">
@@ -67,31 +87,32 @@
         </div>
         <p id="photo-error" class="error" role="alert" hidden></p>
       </fieldset>
-      <label>Nom / cuvée *<input name="name" required autocomplete="off"></label>
-      <label>Domaine / producteur<input name="producer" autocomplete="off" list="dl-producer"></label>
-      <div class="row">
+      <label data-for="cave wish">Nom / cuvée *<input name="name" required autocomplete="off"></label>
+      <label data-for="cave wish">Domaine / producteur<input name="producer" autocomplete="off" list="dl-producer"></label>
+      <label data-for="wish">Repéré où ?<input name="seenAt" autocomplete="off" placeholder="ex. chez Paul, au restaurant"></label>
+      <div class="row" data-for="cave wish">
         <label>Appellation<input name="appellation" autocomplete="off" list="dl-appellation"></label>
         <label>Région<input name="region" autocomplete="off" list="dl-region"></label>
       </div>
-      <fieldset class="grapes">
+      <fieldset class="grapes" data-for="cave wish">
         <legend>Cépages</legend>
         <div id="grape-list"></div>
         <button type="button" id="add-grape" class="add-grape">+ Ajouter un cépage</button>
       </fieldset>
       <div class="row">
         <label>Millésime<input name="vintage" type="number" inputmode="numeric" min="1800" max="2100" placeholder="ex. 2018"></label>
-        <label>Couleur<select name="color"></select></label>
+        <label data-for="cave wish">Couleur<select name="color"></select></label>
       </div>
       <div class="row">
-        <label>Quantité<input name="quantity" type="number" inputmode="numeric" min="0" step="1" value="1"></label>
-        <label>Prix / quille (€)<input name="price" type="number" inputmode="decimal" min="0" step="0.01"></label>
+        <label data-for="cave buy">Quantité<input name="quantity" type="number" inputmode="numeric" min="0" step="1" value="1"></label>
+        <label><span id="price-label">Prix / quille (€)</span><input name="price" type="number" inputmode="decimal" min="0" step="0.01"></label>
       </div>
-      <fieldset class="row">
+      <fieldset class="row" data-for="cave buy">
         <legend>Période de garde</legend>
         <label>À boire à partir de<input name="drinkFrom" type="number" inputmode="numeric" min="1800" max="2200" placeholder="année"></label>
         <label>Jusqu'à<input name="drinkUntil" type="number" inputmode="numeric" min="1800" max="2200" placeholder="année"></label>
       </fieldset>
-      <label>Notes sur le vin<textarea name="notes" rows="4"></textarea></label>
+      <label data-for="cave wish">Notes sur le vin<textarea name="notes" rows="4"></textarea></label>
       <p id="form-error" class="error" hidden></p>
       <div class="actions">
         <button type="button" id="delete-btn" class="danger" hidden>Supprimer</button>

@@ -118,7 +118,7 @@ const STATUS = { ready: 'À boire', wait: 'À garder', past: 'Apogée dépassée
 const quilles = (n) => (n > 1 ? 'quilles' : 'quille');
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
-let view = 'cave';    // cave | carnet
+let view = 'cave';    // cave | carnet | stats | souhaits
 let open = '';        // couleur de la tuile ouverte ('' = accueil)
 let filter = 'all';   // all | ready | wait | empty
 let expanded = null;  // id du vin déplié
@@ -126,6 +126,8 @@ let expanded = null;  // id du vin déplié
 const els = {
   stack: $('#stack'),
   journal: $('#journal'),
+  stats: $('#stats'),
+  wishes: $('#wishes'),
   counts: $('#counts'),
   title: $('#title'),
   dialog: $('#dialog'),
@@ -134,7 +136,10 @@ const els = {
 for (const c of COLORS) els.form.elements.color.add(new Option(c.label, c.value));
 
 const colorOf = (w) => (COLOR_INFO[w.color] ? w.color : 'autre');
-const ofColor = (v) => wines.filter((w) => colorOf(w) === v);
+// Un souhait est un vin repéré mais pas encore acheté (`wish: true`) : il n'est jamais compté dans la cave.
+const cellar = () => wines.filter((w) => !w.wish);
+const wishList = () => wines.filter((w) => w.wish);
+const ofColor = (v) => cellar().filter((w) => colorOf(w) === v);
 const inStock = (ws) => ws.filter((w) => w.quantity > 0);
 const sum = (ws) => ws.reduce((s, w) => s + (w.quantity || 0), 0);
 const readyCount = (ws) => sum(inStock(ws).filter((w) => drinkStatus(w) === 'ready'));
@@ -160,15 +165,19 @@ function refreshChoices() {
 }
 
 function render() {
-  const carnet = view === 'carnet';
-  els.stack.hidden = carnet;
-  els.journal.hidden = !carnet;
-  for (const [id, on] of [['#home-btn', !carnet], ['#journal-btn', carnet]]) {
-    if (on) $(id).setAttribute('aria-current', 'page');
+  els.stack.hidden = view !== 'cave';
+  els.journal.hidden = view !== 'carnet';
+  els.stats.hidden = view !== 'stats';
+  els.wishes.hidden = view !== 'souhaits';
+  renderWishButton();
+  for (const [id, v] of [['#home-btn', 'cave'], ['#journal-btn', 'carnet'], ['#stats-btn', 'stats'], ['#wish-btn', 'souhaits']]) {
+    if (v === view) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   }
-  if (carnet) return renderJournal();
-  const all = inStock(wines);
+  if (view === 'carnet') return renderJournal();
+  if (view === 'stats') return renderStats();
+  if (view === 'souhaits') return renderWishes();
+  const all = inStock(cellar());
   const info = COLOR_INFO[open];
   els.title.innerHTML = info ? `Ce soir,<br>${esc(info.ask)}&nbsp;?` : 'Une quille<br>pour ce soir&nbsp;?';
   const scope = info ? inStock(ofColor(open)) : all;
@@ -221,6 +230,7 @@ function detail(v, ws) {
         <div class="more">
           <dl>
             <dt>Garde</dt><dd>${STATUS[s]}${w.drinkFrom || w.drinkUntil ? ` (${w.drinkFrom || '…'}–${w.drinkUntil || '…'})` : ''}</dd>
+            ${w.seenAt ? `<dt>Repéré</dt><dd>${esc(w.seenAt)}</dd>` : ''}
             ${w.region ? `<dt>Région</dt><dd>${esc(w.region)}</dd>` : ''}
             ${w.grapes?.length ? `<dt>${w.grapes.length > 1 ? 'Cépages' : 'Cépage'}</dt><dd>${w.grapes.map(esc).join(', ')}</dd>` : ''}
             ${w.price != null ? `<dt>Prix</dt><dd>${esc(w.price.toLocaleString('fr-FR'))} € la quille</dd>` : ''}
@@ -282,8 +292,31 @@ els.stack.addEventListener('click', (e) => {
 });
 
 $('#home-btn').addEventListener('click', () => go(''));
-$('#add-btn').addEventListener('click', () => openForm(null));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('dialog[open]')) go(''); });
+
+// Bouton + : deux petites options d'abord (cave ou souhaits), puis le formulaire.
+function toggleAddMenu(show) {
+  $('#add-menu').hidden = $('#add-scrim').hidden = !show;
+  $('#add-btn').setAttribute('aria-expanded', show);
+}
+const addMenuOpen = () => !$('#add-menu').hidden;
+$('#add-btn').addEventListener('click', () => {
+  toggleAddMenu(!addMenuOpen());
+  if (!addMenuOpen()) return;
+  $('#toast').hidden = true; // il recouvrirait les options
+  $('#add-menu button').focus({ focusVisible: false });
+});
+$('#add-scrim').addEventListener('click', () => toggleAddMenu(false));
+$('.tabbar').addEventListener('click', (e) => { if (!e.target.closest('#add-btn')) toggleAddMenu(false); });
+$('#add-menu').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  toggleAddMenu(false);
+  openForm(null, b.dataset.dest);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (addMenuOpen()) { toggleAddMenu(false); $('#add-btn').focus(); } else if (open) go('');
+});
 
 /* ---------- Carnet : quilles ouvertes et dégustations ---------- */
 
@@ -493,6 +526,332 @@ tastingForm.addEventListener('submit', (e) => {
   else toast('Dégustation enregistrée');
 });
 
+/* ---------- Statistiques ---------- */
+
+// Tout est calculé à partir des vins et de leurs dégustations : rien de plus à saisir.
+const STATS_YEARS = 8;   // années montrées dans « À boire, année par année »
+const STATS_ROWS = 6;    // lignes montrées avant « Tout afficher »
+const STATS_BY = {
+  color: { label: 'Couleur', of: (w) => [COLOR_INFO[colorOf(w)].many] },
+  region: { label: 'Région', of: (w) => [w.region] },
+  grape: { label: 'Cépage', of: (w) => w.grapes || [], note: 'Un assemblage compte pour chacun de ses cépages.' },
+  vintage: { label: 'Millésime', of: (w) => [w.vintage], none: 'Sans millésime' },
+};
+let statsBy = 'color';
+let statsAll = false;       // toutes les lignes de la répartition
+let statsYear = null;       // année choisie (null = cette année)
+let statsYearAll = false;   // tous les vins de l'année choisie
+
+const euros = (n, digits = 0) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: digits, maximumFractionDigits: digits });
+const readyIn = (w, y) => Boolean(w.drinkFrom || w.drinkUntil) && (w.drinkFrom || 0) <= y && y <= (w.drinkUntil || Infinity);
+const wineTitle = (w) => `${esc(w.name)}${w.vintage ? ` <span>${esc(w.vintage)}</span>` : ''}`;
+const andList = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list[list.length - 1]}` : `${list[0]}`);
+
+// Quilles par valeur : { label, n }, les non renseignées à part et toujours en dernier.
+function countBy(ws, { of, none = 'Non renseigné' }) {
+  const groups = new Map();
+  let missing = 0;
+  for (const w of ws) {
+    const values = new Map(of(w).map((v) => (v ?? '').toString().trim()).filter(Boolean).map((v) => [norm(v), v]));
+    if (!values.size) missing += w.quantity;
+    for (const [key, label] of values) {
+      if (!groups.has(key)) groups.set(key, { label, n: 0 });
+      groups.get(key).n += w.quantity;
+    }
+  }
+  return { rows: [...groups.values()], missing: missing ? { label: none, n: missing, muted: true } : null };
+}
+
+// Barres horizontales : { label, n, color, muted }.
+function bars(rows) {
+  const max = Math.max(...rows.map((r) => r.n), 1);
+  return `<ul class="bars">${rows.map((r) => `<li${r.muted ? ' class="muted"' : ''}>
+    <span class="name">${esc(r.label)}</span><b>${r.n}</b>
+    <span class="track"><i style="width:${(r.n / max) * 100}%${r.color ? `;background:${r.color}` : ''}"></i></span></li>`).join('')}</ul>`;
+}
+
+const colorDot = (v, size) => `<i class="dot-q" style="background:${COLOR_INFO[v].bg}${size ? `;width:${size}px;height:${size}px` : ''}"></i>`;
+const colorKeys = COLORS.map((c) => c.value);
+// Légende : { v, text }, v étant une couleur de vin.
+const colorKey = (rows) => `<ul class="key">${rows.map(({ v, text }) => `<li>${colorDot(v)}${COLOR_INFO[v].many}${text ? ` <b>${esc(text)}</b>` : ''}</li>`).join('')}</ul>`;
+const colorBand = (rows) => `<div class="band" aria-hidden="true">${rows.map(({ n, bg }) => `<i style="flex-grow:${n};background:${bg}"></i>`).join('')}</div>`;
+
+// Quilles empilées : un rond par quille, rangé par couleur. counts : une liste { couleur: nombre } par colonne.
+// Quand il y en a trop, les ronds rétrécissent, puis un rond vaut plusieurs quilles (`each`).
+const DOT_SIZES = [{ size: 16, perRow: 1, max: 7 }, { size: 10, perRow: 2, max: 20 }, { size: 7, perRow: 3, max: 42 }];
+function dotStacks(counts, sizes = DOT_SIZES) {
+  const max = Math.max(...counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)));
+  const fit = sizes.find((x) => max <= x.max) || sizes[sizes.length - 1];
+  const each = Math.max(1, Math.ceil(max / fit.max));
+  return {
+    note: each > 1 ? `Un rond vaut environ ${each} quilles.` : '',
+    stacks: counts.map((c) => {
+      const dots = colorKeys.flatMap((v) => (c[v] ? Array(Math.max(1, Math.round(c[v] / each))).fill(colorDot(v, fit.size)) : []));
+      const width = Math.max(1, Math.min(dots.length, fit.perRow)) * (fit.size + 2) - 2;
+      return `<span class="dots" style="width:${width}px">${dots.join('')}</span>`;
+    }),
+  };
+}
+function perColor(items, colorFor, count) {
+  const out = {};
+  for (const x of items) out[colorFor(x)] = (out[colorFor(x)] || 0) + count(x);
+  return out;
+}
+const colorsIn = (counts) => colorKeys.filter((v) => counts.some((c) => c[v]));
+
+const wineList = (rows) => `<ul class="stat-wines">${rows.map(({ w, info, value }) =>
+  `<li><button data-wine="${esc(w.id)}"><i style="background:${COLOR_INFO[colorOf(w)].bg}"></i>
+    <span class="name"><b>${wineTitle(w)}</b>${info ? `<small>${info}</small>` : ''}</span><span class="value">${value}</span></button></li>`).join('')}</ul>`;
+
+const statsCard = (title, body) => `<section class="card"><h2>${title}</h2>${body}</section>`;
+
+/* À boire : une quille est comptée chaque année où elle est à point. */
+function statsAhead(stock) {
+  const now = thisYear();
+  const dated = stock.filter((w) => drinkStatus(w) !== 'unknown');
+  const unknown = sum(stock) - sum(dated);
+  const missing = unknown ? `<p class="hint">${plural(unknown, 'quille', 'quilles')} sans période de garde, non ${unknown > 1 ? 'comptées' : 'comptée'} ici.</p>` : '';
+  const title = 'À boire, année par année';
+  if (!dated.length) return statsCard(title, `<p class="hint">Indiquez la période de garde de vos vins pour voir quand les boire.</p>${missing}`);
+
+  const years = Array.from({ length: STATS_YEARS }, (_, i) => now + i);
+  if (!years.includes(statsYear)) statsYear = now;
+  const counts = years.map((y) => sum(dated.filter((w) => readyIn(w, y))));
+  const byColor = years.map((y) => perColor(dated.filter((w) => readyIn(w, y)), colorOf, (w) => w.quantity));
+  const { stacks, note } = dotStacks(byColor, DOT_SIZES.slice(1));
+  const cols = years.map((y, i) => `<button data-year="${y}" aria-pressed="${y === statsYear}" aria-label="${y} : ${plural(counts[i], 'quille', 'quilles')} à point">
+    <b>${counts[i]}</b>${stacks[i]}<span class="x">${y}</span></button>`).join('');
+
+  const last = (w) => w.drinkUntil === statsYear;
+  const list = dated.filter((w) => readyIn(w, statsYear))
+    .sort((a, b) => (a.drinkUntil || 9999) - (b.drinkUntil || 9999) || (a.name || '').localeCompare(b.name || '', 'fr'));
+  const shown = statsYearAll ? list : list.slice(0, 4);
+  const n = sum(list);
+  const urgent = sum(list.filter(last));
+  const gaps = years.filter((y, i) => !counts[i]);
+  const past = sum(dated.filter((w) => drinkStatus(w) === 'past'));
+  const later = sum(dated.filter((w) => w.drinkFrom > years[STATS_YEARS - 1]));
+  const notes = [
+    gaps.length ? `<strong>Rien à point en ${andList(gaps)}.</strong>` : '',
+    past ? `${plural(past, 'quille a', 'quilles ont')} dépassé ${past > 1 ? 'leur' : 'son'} apogée.` : '',
+    later ? `${plural(later, 'quille', 'quilles')} à garder au-delà de ${years[STATS_YEARS - 1]}.` : '',
+  ].filter(Boolean).join(' ');
+  return statsCard(title, `<p class="hint">Quilles à point chaque année, si vous n'en ouvrez aucune d'ici là. Touchez une année.${note ? ` ${note}` : ''}</p>
+    <div class="cols" role="group" aria-label="Choisir une année">${cols}</div>
+    ${colorKey(colorsIn(byColor).map((v) => ({ v })))}
+    ${notes ? `<p>${notes}</p>` : ''}
+    <h3>${n ? `${plural(n, 'quille', 'quilles')} à point en ${statsYear}${urgent ? `, dont ${urgent} pour la dernière année` : ''}` : `Aucune quille à point en ${statsYear}`}</h3>
+    ${wineList(shown.map((w) => ({ w, info: last(w) ? 'Dernière année' : w.drinkUntil ? `Jusqu'en ${esc(w.drinkUntil)}` : '', value: `× ${w.quantity}` })))}
+    ${list.length > shown.length ? `<button class="more-btn" data-year-all>Voir les ${list.length} vins</button>` : ''}
+    ${missing}`);
+}
+
+function statsStock(stock) {
+  const pills = `<div class="pills" role="group" aria-label="Répartir par">${Object.entries(STATS_BY).map(([k, v]) =>
+    `<button data-by="${k}" aria-pressed="${k === statsBy}">${v.label}</button>`).join('')}</div>`;
+  const title = 'Ce que contient la cave';
+  const by = STATS_BY[statsBy];
+  const { rows, missing } = countBy(stock, by);
+  if (statsBy === 'vintage') rows.sort((a, b) => b.label - a.label);
+  else rows.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'fr'));
+  if (statsBy === 'color') for (const r of rows) r.color = Object.values(COLOR_INFO).find((c) => c.many === r.label).bg;
+  const all = missing ? [...rows, missing] : rows;
+  const folded = !statsAll && all.length > STATS_ROWS + 1;
+  return statsCard(title, `${pills}
+    ${bars(folded ? all.slice(0, STATS_ROWS) : all)}
+    ${folded ? `<button class="more-btn" data-by-all>Tout afficher (${all.length})</button>` : ''}
+    ${by.note ? `<p class="hint">${by.note}</p>` : ''}`);
+}
+
+// Du plus clair au plus foncé, « À point » en bordeaux.
+const MOMENT_COLORS = { young: '#D9B9B4', right: '#7B1E2E', old: '#8C817A' };
+
+function statsDrunk() {
+  const entries = wines.flatMap((w) => tastingsOf(w).map((t) => ({ w, t })));
+  const title = 'Ce qui a été bu';
+  if (!entries.length) return statsCard(title, `<p class="hint">Cette partie se remplira quand vous toucherez « J'en ai bu une » dans la fiche d'un vin.</p>`);
+  const d = new Date();
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const m = new Date(d.getFullYear(), d.getMonth() - 11 + i, 1);
+    const key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+    const opened = entries.filter(({ t }) => (t.date || '').startsWith(key));
+    return {
+      n: opened.length,
+      colors: perColor(opened, ({ w }) => colorOf(w), () => 1),
+      letter: m.toLocaleDateString('fr-FR', { month: 'narrow' }),
+      name: m.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }),
+    };
+  });
+  const total = months.reduce((s, m) => s + m.n, 0);
+  const { stacks, note } = dotStacks(months.map((m) => m.colors));
+  const judged = entries.filter(({ t }) => MOMENTS[t.moment]);
+  const moments = Object.entries(MOMENTS).map(([k, label]) => ({ label, bg: MOMENT_COLORS[k], n: judged.filter(({ t }) => t.moment === k).length })).filter((m) => m.n);
+  const best = wines.map((w) => {
+    const rated = tastingsOf(w).filter((t) => t.rating);
+    return { w, count: rated.length, mean: rated.reduce((s, t) => s + t.rating, 0) / rated.length };
+  }).filter((r) => r.mean >= 3).sort((a, b) => b.mean - a.mean || b.count - a.count).slice(0, 5);
+  return statsCard(title, `<h3>${plural(total, 'quille', 'quilles')} sur les 12 derniers mois</h3>
+    <ul class="cols months">${months.map((m, i) => `<li title="${esc(`${m.name} : ${m.n}`)}"><b aria-hidden="true">${m.n || ''}</b>${stacks[i]}<span class="x" aria-hidden="true">${esc(m.letter)}</span><span class="sr">${esc(`${m.name} : ${m.n}`)}</span></li>`).join('')}</ul>
+    ${total ? colorKey(colorsIn(months.map((m) => m.colors)).map((v) => ({ v }))) : ''}${note ? `<p class="hint">${note}</p>` : ''}
+    ${judged.length ? `<h3>Bues au bon moment ?</h3>${colorBand(moments)}
+      <ul class="band-key">${moments.map((m) => `<li style="flex-grow:${m.n}"><b>${m.n}</b><span><i style="background:${m.bg}"></i>${m.label}</span></li>`).join('')}</ul>
+      <p class="hint">Sur ${plural(judged.length, 'dégustation', 'dégustations')} où le moment est noté.</p>` : ''}
+    ${best.length ? `<h3>Les mieux notés</h3>${wineList(best.map(({ w, count, mean }) => ({
+      w,
+      info: `${plural(count, 'dégustation', 'dégustations')}${w.quantity ? `, ${w.quantity} en cave` : ', plus en cave'}`,
+      value: `${mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ★`,
+    })))}` : ''}`);
+}
+
+function statsValue(stock) {
+  const priced = stock.filter((w) => w.price != null);
+  const title = 'Valeur';
+  const n = sum(priced);
+  if (!n) return statsCard(title, `<p class="hint">Indiquez le prix de vos vins pour voir la valeur de la cave.</p>`);
+  const worth = (ws) => ws.reduce((s, w) => s + w.price * w.quantity, 0);
+  const total = worth(priced);
+  const missing = sum(stock) - n;
+  const rows = shownColors().map((v) => ({ v, bg: COLOR_INFO[v].bg, n: worth(priced.filter((w) => colorOf(w) === v)) }))
+    .filter((r) => r.n).sort((a, b) => b.n - a.n).map((r) => ({ ...r, text: euros(r.n) }));
+  return statsCard(title, `<dl class="money"><div><dt>Total de la cave</dt><dd>${euros(total)}</dd></div><div><dt>Prix moyen d'une quille</dt><dd>${euros(total / n, 2)}</dd></div></dl>
+    ${rows.length > 1 ? colorBand(rows) + colorKey(rows) : ''}
+    <p class="hint">Au prix d'achat, pour les quilles encore en cave.${missing ? ` ${plural(missing, 'quille', 'quilles')} sans prix, non ${missing > 1 ? 'comptées' : 'comptée'}.` : ''}</p>`);
+}
+
+function renderStats() {
+  const stock = inStock(cellar());
+  const n = sum(stock);
+  els.title.innerHTML = 'La cave<br>en chiffres';
+  els.counts.innerHTML =
+    `<div><b>${n}</b><span>${quilles(n)}<br>en cave</span></div>` +
+    `<div><b>${stock.length}</b><span>${stock.length > 1 ? 'vins<br>différents' : 'vin<br>différent'}</span></div>`;
+  const scrolled = els.stats.querySelector('.pills')?.scrollLeft || 0;
+  els.stats.innerHTML = (stock.length
+    ? statsAhead(stock) + statsStock(stock)
+    : statsCard('La cave est vide', '<p class="hint">Ajoutez un vin avec le bouton + pour voir vos statistiques.</p>')) +
+    statsDrunk() + (stock.length ? statsValue(stock) : '');
+  const pills = els.stats.querySelector('.pills');
+  if (pills) pills.scrollLeft = scrolled;
+}
+
+// Depuis les statistiques, toucher un vin ouvre sa fiche dans sa tuile.
+function showWine(w) {
+  view = 'cave';
+  open = colorOf(w);
+  filter = w.quantity > 0 ? 'all' : 'empty';
+  expanded = w.id;
+  render();
+  const row = els.stack.querySelector('.wine.x .row');
+  row?.scrollIntoView({ block: 'nearest' });
+  row?.focus({ preventScroll: true });
+}
+
+$('#stats-btn').addEventListener('click', () => {
+  view = 'stats';
+  statsYear = null;
+  statsAll = statsYearAll = false;
+  render();
+  els.stats.scrollTop = 0;
+});
+els.stats.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.wine) {
+    const w = wines.find((x) => x.id === d.wine);
+    if (w) showWine(w);
+    return;
+  }
+  let focus;
+  if (d.year) { statsYear = Number(d.year); statsYearAll = false; focus = `[data-year="${d.year}"]`; }
+  else if (d.by) { statsBy = d.by; statsAll = false; focus = `[data-by="${d.by}"]`; }
+  else if ('yearAll' in d) statsYearAll = true;
+  else if ('byAll' in d) statsAll = true;
+  render();
+  if (focus) els.stats.querySelector(focus)?.focus({ preventScroll: true });
+});
+
+/* ---------- Liste de souhaits ---------- */
+
+// Un souhait est une fiche de vin comme une autre, avec `wish: true`, zéro quille et `seenAt` (où il a
+// été repéré). Il suit donc le même chemin que les vins : photo, sauvegarde en ligne, export.
+let wishColor = '';
+let wishOpen = null; // id du souhait déplié
+
+function renderWishButton() {
+  const n = wishList().length;
+  $('#wish-count').textContent = n;
+  $('#wish-count').hidden = !n;
+  $('#wish-btn').setAttribute('aria-label', `Liste de souhaits${n ? ` (${plural(n, 'vin', 'vins')})` : ''}`);
+}
+
+function renderWishes() {
+  const all = wishList().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const colors = COLORS.map((c) => c.value).filter((v) => all.some((w) => colorOf(w) === v));
+  if (!colors.includes(wishColor)) wishColor = '';
+  const list = all.filter((w) => !wishColor || colorOf(w) === wishColor);
+  els.title.innerHTML = 'Les quilles<br>à trouver';
+  els.counts.innerHTML =
+    `<div><b>${list.length}</b><span>${list.length > 1 ? 'vins<br>repérés' : 'vin<br>repéré'}</span></div>` +
+    '<button type="button" data-wish-add>+ vin cool à trouver</button>';
+  const scrolled = els.wishes.querySelector('.pills')?.scrollLeft || 0;
+  els.wishes.innerHTML = (colors.length > 1 ? `<div class="pills" role="group" aria-label="Filtrer par couleur">${colors.map((v) =>
+    `<button data-wc="${v}" aria-pressed="${v === wishColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>` : '') +
+    (list.length ? `<ul class="wines">${list.map(wishCard).join('')}</ul>`
+      : '<p class="none">Un vin vous a plu au restaurant ou chez un ami&nbsp;? Notez-le ici, avec une photo de l\'étiquette. Le jour où vous l\'achetez, il passe dans la cave en un geste.</p>');
+  const pills = els.wishes.querySelector('.pills');
+  if (pills) pills.scrollLeft = scrolled;
+}
+
+function wishCard(w) {
+  const ci = COLOR_INFO[colorOf(w)];
+  const x = wishOpen === w.id;
+  const sub = [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
+  const facts = [
+    ['Noté le', w.createdAt ? new Date(w.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : ''],
+    ['Région', w.region],
+    [w.grapes?.length > 1 ? 'Cépages' : 'Cépage', (w.grapes || []).join(', ')],
+    ['Notes', w.notes],
+  ].filter(([, v]) => v);
+  return `<li class="wine wish${ci.dark ? ' dark' : ''}${x ? ' x' : ''}" style="--c:${ci.bg}">
+    <div class="line${w.photo ? ' with-photo' : ''}"><button class="row" data-wish="${esc(w.id)}" aria-expanded="${x}">
+      <b>${esc(w.name)} ${w.vintage ? `<span class="y">${esc(w.vintage)}</span>` : ''}</b>
+      ${sub ? `<small>${sub}</small>` : ''}
+      ${w.seenAt ? `<small>Repéré : ${esc(w.seenAt)}</small>` : ''}
+      ${w.price != null ? `<span class="seen-price">${esc(w.price.toLocaleString('fr-FR'))} €</span>` : ''}
+    </button>${thumb(w)}</div>
+    <div class="more">
+      ${facts.length ? `<dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+      <div class="acts">
+        <button data-buy="${esc(w.id)}">Je l'ai acheté</button>
+        <button class="alt" data-wish-edit="${esc(w.id)}">Modifier</button>
+      </div>
+    </div>
+  </li>`;
+}
+
+$('#wish-btn').addEventListener('click', () => {
+  view = 'souhaits';
+  wishColor = '';
+  wishOpen = null;
+  render();
+  els.wishes.scrollTop = 0;
+});
+els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish'); });
+els.wishes.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.photo) return openPhoto(d.photo);
+  const w = wines.find((x) => x.id === (d.buy || d.wishEdit));
+  if (w) return openForm(w, d.buy ? 'buy' : 'wish');
+  if (d.wc) wishColor = d.wc === wishColor ? '' : d.wc;
+  if (d.wish) wishOpen = d.wish === wishOpen ? null : d.wish;
+  render();
+  const focus = d.wc ? `[data-wc="${d.wc}"]` : d.wish ? '.wine.x .row' : '';
+  if (focus) els.wishes.querySelector(focus)?.focus({ preventScroll: true });
+});
+
 /* ---------- Toast avec annulation ---------- */
 
 let toastTimer;
@@ -692,7 +1051,7 @@ function takeFormPhoto() {
 /* ---------- Formulaire ---------- */
 
 const NUM_FIELDS = ['vintage', 'quantity', 'price', 'drinkFrom', 'drinkUntil'];
-const TEXT_FIELDS = ['name', 'producer', 'appellation', 'region', 'color', 'notes'];
+const TEXT_FIELDS = ['name', 'producer', 'appellation', 'region', 'color', 'notes', 'seenAt'];
 
 // Champs « Cépage 1 », « Cépage 2 »… ; on en ajoute avec le bouton.
 function addGrapeField(value = '') {
@@ -711,17 +1070,41 @@ function addGrapeField(value = '') {
 
 $('#add-grape').addEventListener('click', () => addGrapeField().focus());
 
-function openForm(w) {
+// Le même formulaire sert à trois choses : un vin de la cave (cave), un souhait (wish),
+// ou un souhait acheté qui entre en cave (buy). Chaque champ dit dans quels cas il sert (data-for).
+let formMode = 'cave';
+
+function setFormMode(mode) {
+  formMode = mode;
+  const f = els.form;
+  for (const el of f.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
+  const isNew = !f.elements.id.value;
+  $('#form-title').textContent = mode === 'buy' ? 'Il entre en cave'
+    : !isNew ? (mode === 'wish' ? 'Modifier le souhait' : 'Modifier le vin')
+    : mode === 'wish' ? 'Noter un vin' : open ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
+  $('#price-label').textContent = mode === 'wish' ? 'Prix vu (€)' : 'Prix / quille (€)';
+  $('#delete-btn').hidden = isNew || mode === 'buy';
+  f.querySelector('[type=submit]').textContent = mode === 'buy' ? 'Mettre en cave' : 'Enregistrer';
+}
+
+function openForm(w, mode = 'cave') {
   const f = els.form;
   f.reset();
   $('#form-error').hidden = true;
-  $('#form-title').textContent = w ? 'Modifier le vin' : open ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
-  $('#delete-btn').hidden = !w;
   f.elements.id.value = w ? w.id : '';
-  f.elements.color.value = open || 'rouge';
+  f.elements.color.value = (view === 'souhaits' ? wishColor : open) || 'rouge';
   if (w) {
     for (const k of [...TEXT_FIELDS, ...NUM_FIELDS]) if (w[k] != null) f.elements[k].value = w[k];
   }
+  f.elements.price.placeholder = '';
+  if (mode === 'buy') {
+    // Le prix vu (souvent au restaurant) n'est pas le prix payé : il est rappelé, pas repris.
+    $('#buy-wine').textContent = [w.name, w.producer].filter(Boolean).join(' · ');
+    f.elements.quantity.value = 1;
+    f.elements.price.value = '';
+    if (w.price != null) f.elements.price.placeholder = `vu à ${w.price.toLocaleString('fr-FR')} €`;
+  }
+  setFormMode(mode);
   $('#grape-list').innerHTML = '';
   const grapes = w?.grapes?.length ? w.grapes : [''];
   for (const g of grapes) addGrapeField(g);
@@ -742,13 +1125,15 @@ function readForm() {
     const v = f[k].value.trim();
     data[k] = v === '' ? null : Number(v);
   }
-  if (data.quantity == null) data.quantity = 0;
+  if (data.quantity == null || formMode === 'wish') data.quantity = 0;
+  if (formMode === 'wish') data.wish = true;
   data.grapes = [...els.form.querySelectorAll('input[name=grape]')].map((i) => i.value.trim()).filter(Boolean);
   return data;
 }
 
 function validate(d) {
   if (!d.name) return 'Le nom est obligatoire.';
+  if (formMode === 'buy' && !(d.quantity > 0)) return 'Indiquez au moins une quille.';
   if (!Number.isInteger(d.quantity) || d.quantity < 0) return 'La quantité doit être un nombre entier positif.';
   if (d.drinkFrom && d.drinkUntil && d.drinkFrom > d.drinkUntil) return 'La fin de la garde doit être après son début.';
   return null;
@@ -767,16 +1152,24 @@ els.form.addEventListener('submit', (e) => {
   data.photo = takeFormPhoto();
   const id = els.form.elements.id.value;
   const now = new Date().toISOString();
+  const undo = formMode === 'buy' ? snapshot() : null;
   if (id) {
     const w = wines.find((x) => x.id === id);
+    if (undo) delete w.wish;
     Object.assign(w, data, { updatedAt: now });
   } else {
     wines.push({ id: newId(), ...data, createdAt: now, updatedAt: now });
   }
   els.dialog.close();
-  if (!id) { view = 'cave'; open = data.color || 'autre'; filter = 'all'; }
+  if (formMode === 'wish') {
+    if (!id) { view = 'souhaits'; wishColor = ''; wishOpen = null; }
+  } else if (!id) { view = 'cave'; open = data.color || 'autre'; filter = 'all'; }
   update();
-  toast(id ? 'Vin modifié' : 'Ajouté à la cave');
+  if (undo) {
+    showWine(wines.find((x) => x.id === id));
+    toast(`${plural(data.quantity, 'quille ajoutée', 'quilles ajoutées')} à la cave`, () => { undo(); $('#wish-btn').click(); });
+  } else if (formMode === 'wish') toast(id ? 'Souhait modifié' : 'Ajouté aux souhaits');
+  else toast(id ? 'Vin modifié' : 'Ajouté à la cave');
 });
 
 for (const b of ['#cancel-btn', '#form-close']) $(b).addEventListener('click', () => els.dialog.close());
