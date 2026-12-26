@@ -21,7 +21,7 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 Onglet « Stats », calculé à partir des vins et du carnet, sans donnée supplémentaire ni changement de la base :
 
 - **À boire, année par année** : quilles à point pour chacune des 8 prochaines années (une quille compte chaque année de sa période de garde), années sans rien à point, vins de l'année choisie. Un rond par quille, à sa couleur ; dans une grande cave, un rond vaut plusieurs quilles et la page le dit.
-- **Ce que contient la cave** : quilles en stock par couleur (tuiles proportionnelles, à toucher pour ouvrir la couleur), ou par région, cépage et millésime (barres).
+- **Ce que contient la cave** : quilles en stock par couleur, région, cépage ou millésime.
 - **Ce qui a été bu** : quilles ouvertes par mois sur 12 mois, moment de dégustation, vins les mieux notés (moyenne d'au moins 3 ★).
 - **Budget** : valeur au prix d'achat et prix moyen des quilles en stock dont le prix est connu. C'est le seul endroit où la valeur de la cave est affichée.
 

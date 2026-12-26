@@ -501,7 +501,7 @@ tastingForm.addEventListener('submit', (e) => {
 const STATS_YEARS = 8;   // années montrées dans « À boire, année par année »
 const STATS_ROWS = 6;    // lignes montrées avant « Tout afficher »
 const STATS_BY = {
-  color: { label: 'Couleur' }, // en tuiles, les autres en barres
+  color: { label: 'Couleur', of: (w) => [COLOR_INFO[colorOf(w)].many] },
   region: { label: 'Région', of: (w) => [w.region] },
   grape: { label: 'Cépage', of: (w) => w.grapes || [], note: 'Un assemblage compte pour chacun de ses cépages.' },
   vintage: { label: 'Millésime', of: (w) => [w.vintage], none: 'Sans millésime' },
@@ -531,12 +531,12 @@ function countBy(ws, { of, none = 'Non renseigné' }) {
   return { rows: [...groups.values()], missing: missing ? { label: none, n: missing, muted: true } : null };
 }
 
-// Barres horizontales : { label, n, muted }.
+// Barres horizontales : { label, n, color, muted }.
 function bars(rows) {
   const max = Math.max(...rows.map((r) => r.n), 1);
   return `<ul class="bars">${rows.map((r) => `<li${r.muted ? ' class="muted"' : ''}>
     <span class="name">${esc(r.label)}</span><b>${r.n}</b>
-    <span class="track"><i style="width:${(r.n / max) * 100}%"></i></span></li>`).join('')}</ul>`;
+    <span class="track"><i style="width:${(r.n / max) * 100}%${r.color ? `;background:${r.color}` : ''}"></i></span></li>`).join('')}</ul>`;
 }
 
 const colorDot = (v, size) => `<i class="dot-q" style="background:${COLOR_INFO[v].bg}${size ? `;width:${size}px;height:${size}px` : ''}"></i>`;
@@ -567,13 +567,6 @@ function perColor(items, colorFor, count) {
   return out;
 }
 const colorsIn = (counts) => colorKeys.filter((v) => counts.some((c) => c[v]));
-
-// Tuiles proportionnelles, comme sur l'accueil : la couleur la plus présente à gauche, les autres à droite.
-function colorTiles(rows) {
-  const tile = ({ v, n }) => `<button class="${COLOR_INFO[v].dark ? 'dark' : ''}" style="flex-grow:${n};background:${COLOR_INFO[v].bg}" data-color="${v}"><b>${n}</b> ${COLOR_INFO[v].many}</button>`;
-  const [first, ...rest] = rows;
-  return `<div class="tiles">${tile(first)}${rest.length ? `<div style="flex-grow:${rest.reduce((s, r) => s + r.n, 0)}">${rest.map(tile).join('')}</div>` : ''}</div>`;
-}
 
 const wineList = (rows) => `<ul class="stat-wines">${rows.map(({ w, info, value }) =>
   `<li><button data-wine="${esc(w.id)}"><i style="background:${COLOR_INFO[colorOf(w)].bg}"></i>
@@ -626,14 +619,11 @@ function statsStock(stock) {
   const pills = `<div class="pills" role="group" aria-label="Répartir par">${Object.entries(STATS_BY).map(([k, v]) =>
     `<button data-by="${k}" aria-pressed="${k === statsBy}">${v.label}</button>`).join('')}</div>`;
   const title = 'Ce que contient la cave';
-  if (statsBy === 'color') {
-    const counts = perColor(stock, colorOf, (w) => w.quantity);
-    return statsCard(title, pills + colorTiles(colorsIn([counts]).map((v) => ({ v, n: counts[v] })).sort((a, b) => b.n - a.n)));
-  }
   const by = STATS_BY[statsBy];
   const { rows, missing } = countBy(stock, by);
   if (statsBy === 'vintage') rows.sort((a, b) => b.label - a.label);
   else rows.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'fr'));
+  if (statsBy === 'color') for (const r of rows) r.color = Object.values(COLOR_INFO).find((c) => c.many === r.label).bg;
   const all = missing ? [...rows, missing] : rows;
   const folded = !statsAll && all.length > STATS_ROWS + 1;
   return statsCard(title, `${pills}
@@ -741,7 +731,6 @@ els.stats.addEventListener('click', (e) => {
     if (w) showWine(w);
     return;
   }
-  if (d.color) { open = ''; return go(d.color); }
   let focus;
   if (d.year) { statsYear = Number(d.year); statsYearAll = false; focus = `[data-year="${d.year}"]`; }
   else if (d.by) { statsBy = d.by; statsAll = false; focus = `[data-by="${d.by}"]`; }

@@ -292,13 +292,6 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 .key { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .88rem; }
 .key li { display: flex; align-items: center; gap: 6px; }
 .key .dot-q { width: 12px; height: 12px; }
-.tiles { display: flex; gap: 3px; height: 290px; }
-.tiles > div { flex: 1 1 0; min-width: 130px; display: flex; flex-direction: column; gap: 3px; }
-.tiles button { flex: 1 1 0; border: 0; border-radius: 14px; padding: 4px 10px; color: #2B2523; font-size: .88rem; font-weight: 600; line-height: 1.15; text-align: left; cursor: pointer; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; align-content: flex-start; }
-.tiles > button { min-width: 96px; padding: 10px 12px; }
-.tiles div button { min-height: 28px; }
-.tiles button.dark { color: #FBF3EC; }
-.tiles b { font: 400 1.05rem/1.15 var(--display); }
 .band { display: flex; gap: 2px; height: 42px; border-radius: 14px; overflow: hidden; }
 .band i { flex: 1 1 0; min-width: 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(43,37,35,.22); }
 .card > .band-key { list-style: none; padding: 0; display: flex; gap: 10px; font-size: .88rem; margin-top: 6px; }
