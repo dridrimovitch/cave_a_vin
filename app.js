@@ -292,8 +292,31 @@ els.stack.addEventListener('click', (e) => {
 });
 
 $('#home-btn').addEventListener('click', () => go(''));
-$('#add-btn').addEventListener('click', () => openForm(null, view === 'souhaits' ? 'wish' : 'cave'));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('dialog[open]')) go(''); });
+
+// Bouton + : deux petites options d'abord (cave ou souhaits), puis le formulaire.
+function toggleAddMenu(show) {
+  $('#add-menu').hidden = $('#add-scrim').hidden = !show;
+  $('#add-btn').setAttribute('aria-expanded', show);
+}
+const addMenuOpen = () => !$('#add-menu').hidden;
+$('#add-btn').addEventListener('click', () => {
+  toggleAddMenu(!addMenuOpen());
+  if (!addMenuOpen()) return;
+  $('#toast').hidden = true; // il recouvrirait les options
+  $('#add-menu button').focus({ focusVisible: false });
+});
+$('#add-scrim').addEventListener('click', () => toggleAddMenu(false));
+$('.tabbar').addEventListener('click', (e) => { if (!e.target.closest('#add-btn')) toggleAddMenu(false); });
+$('#add-menu').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  toggleAddMenu(false);
+  openForm(null, b.dataset.dest);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (addMenuOpen()) { toggleAddMenu(false); $('#add-btn').focus(); } else if (open) go('');
+});
 
 /* ---------- Carnet : quilles ouvertes et dégustations ---------- */
 
@@ -814,7 +837,7 @@ $('#wish-btn').addEventListener('click', () => {
   render();
   els.wishes.scrollTop = 0;
 });
-els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish', false); });
+els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish'); });
 els.wishes.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1056,7 +1079,6 @@ function setFormMode(mode) {
   const f = els.form;
   for (const el of f.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
   const isNew = !f.elements.id.value;
-  for (const b of $('#form-dest').children) b.setAttribute('aria-pressed', b.dataset.dest === mode);
   $('#form-title').textContent = mode === 'buy' ? 'Il entre en cave'
     : !isNew ? (mode === 'wish' ? 'Modifier le souhait' : 'Modifier le vin')
     : mode === 'wish' ? 'Noter un vin' : open ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
@@ -1064,15 +1086,13 @@ function setFormMode(mode) {
   $('#delete-btn').hidden = isNew || mode === 'buy';
   f.querySelector('[type=submit]').textContent = mode === 'buy' ? 'Mettre en cave' : 'Enregistrer';
 }
-$('#form-dest').addEventListener('click', (e) => { if (e.target.dataset.dest) setFormMode(e.target.dataset.dest); });
 
-// choose : pour un nouveau vin, laisse choisir entre la cave et les souhaits.
-function openForm(w, mode = 'cave', choose = !w) {
+function openForm(w, mode = 'cave') {
   const f = els.form;
   f.reset();
   $('#form-error').hidden = true;
   f.elements.id.value = w ? w.id : '';
-  f.elements.color.value = (mode === 'wish' ? wishColor : open) || 'rouge';
+  f.elements.color.value = (view === 'souhaits' ? wishColor : open) || 'rouge';
   if (w) {
     for (const k of [...TEXT_FIELDS, ...NUM_FIELDS]) if (w[k] != null) f.elements[k].value = w[k];
   }
@@ -1084,7 +1104,6 @@ function openForm(w, mode = 'cave', choose = !w) {
     f.elements.price.value = '';
     if (w.price != null) f.elements.price.placeholder = `vu à ${w.price.toLocaleString('fr-FR')} €`;
   }
-  $('#form-dest').hidden = !choose;
   setFormMode(mode);
   $('#grape-list').innerHTML = '';
   const grapes = w?.grapes?.length ? w.grapes : [''];

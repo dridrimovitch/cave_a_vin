@@ -333,4 +333,13 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 .wish .more dt { opacity: 1; }
 .wish .more dd { font-weight: 600; }
 .seen-price { grid-column: 2; grid-row: 1 / 4; font-weight: 700; white-space: nowrap; }
-.dest { grid-template-columns: 1fr 1fr; }
+
+/* Bouton + : les deux options */
+.add-scrim { position: fixed; inset: 0; z-index: 18; background: rgba(43,37,35,.45); }
+.add-menu { position: absolute; z-index: 21; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom)); display: grid; gap: 8px; width: max-content; animation: add-menu .18s ease-out; }
+.add-menu button { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 20px 0 16px; border: 0; border-radius: 999px; background: #FFFCF7; font-weight: 600; cursor: pointer; box-shadow: 0 10px 24px -10px rgba(0,0,0,.55); }
+.add-menu svg { width: 22px; height: 22px; color: var(--wine); }
+.tab-add svg { transition: transform .18s; }
+.tab-add[aria-expanded=true] svg { transform: rotate(45deg); }
+@keyframes add-menu { from { opacity: 0; transform: translate(-50%, 12px); } }
+@media (prefers-reduced-motion: reduce) { .add-menu { animation: none; } }
