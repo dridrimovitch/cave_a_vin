@@ -43,6 +43,13 @@ function saveWines() {
     delete cloud.deleted[w.id];
   }
   for (const id of prevById.keys()) if (!ids.has(id)) cloud.deleted[id] = now;
+  // Photo retirée ou remplacée, ou vin supprimé : elle sera effacée en ligne un peu plus tard.
+  const photos = usedPhotos();
+  for (const prev of prevById.values()) {
+    const id = JSON.parse(prev).photo?.id;
+    if (id && !photos.has(id)) cloud.oldPhotos[id] = now;
+  }
+  for (const id of photos) delete cloud.oldPhotos[id];
   rememberWines();
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, wines }));
   cloudChanged();
@@ -209,11 +216,11 @@ function detail(v, ws) {
       const q = w.quantity || 0;
       const sub = [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
       return `<li class="wine${x ? ' x' : ''}${q ? '' : ' out'}">
-        <button class="row" data-w="${esc(w.id)}" aria-expanded="${x}">
+        <div class="line${w.photo ? ' with-photo' : ''}"><button class="row" data-w="${esc(w.id)}" aria-expanded="${x}">
           <b>${esc(w.name)} ${w.vintage ? `<span class="y">${esc(w.vintage)}</span>` : ''}</b>
           <small><i class="dot ${s}"></i>${sub || '&nbsp;'}</small>
           <span class="qty">${q}<i>${quilles(q)}</i></span>
-        </button>
+        </button>${thumb(w)}</div>
         <div class="more">
           <dl>
             <dt>Garde</dt><dd>${STATUS[s]}${w.drinkFrom || w.drinkUntil ? ` (${w.drinkFrom || '…'}–${w.drinkUntil || '…'})` : ''}</dd>
@@ -257,6 +264,7 @@ els.stack.addEventListener('click', (e) => {
   if ('add' in d) return openForm(null);
   if (d.f) { filter = d.f; return render(); }
   if (d.w) { expanded = expanded === d.w ? null : d.w; return render(); }
+  if (d.photo) return openPhoto(d.photo);
   if (d.tasting) return openTasting(d.id, d.tasting);
   const w = wines.find((x) => x.id === d.id);
   if (!w) return;
@@ -356,12 +364,12 @@ function renderJournal() {
   const list = [...months].map(([month, list]) => `<h2>${esc(month)}</h2><ul>${list.map(({ w, t }) => {
     const ci = COLOR_INFO[colorOf(w)];
     const text = [t.pairing, t.comment].filter(Boolean).map(esc).join(' · ');
-    return `<li><button class="entry${ci.dark ? ' dark' : ''}" style="--c:${ci.bg}" data-tasting="${esc(t.id)}" data-id="${esc(w.id)}">
+    return `<li class="line${w.photo ? ' with-photo' : ''}"><button class="entry${ci.dark ? ' dark' : ''}" style="--c:${ci.bg}" data-tasting="${esc(t.id)}" data-id="${esc(w.id)}">
       <span class="day">${Number(t.date.slice(8))}</span>
       <span><b>${esc(w.name)} ${w.vintage ? `<span>${esc(w.vintage)}</span>` : ''}</b>
         ${MOMENTS[t.moment] ? `<small>${MOMENTS[t.moment]}</small>` : ''}${text ? `<small>${text}</small>` : ''}</span>
       ${t.rating ? `<span class="note">${esc(t.rating)} ★</span>` : hasDetails(t) ? '' : '<span class="todo">À noter</span>'}
-    </button></li>`;
+    </button>${thumb(w)}</li>`;
   }).join('')}</ul>`).join('');
   els.journal.innerHTML = filters + (list || (entries.length
     ? '<p class="none">Aucune quille ne correspond à ces deux filtres. <button data-jclear>Tout afficher</button></p>'
@@ -374,6 +382,7 @@ els.journal.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const d = b.dataset;
+  if (d.photo) return openPhoto(d.photo);
   if (d.tasting) return openTasting(d.id, d.tasting);
   if (d.jc) journalColor = d.jc === journalColor ? '' : d.jc;
   else if (d.jf) journalFilter = d.jf === journalFilter ? '' : d.jf;
@@ -504,6 +513,185 @@ function snapshot() {
   return () => { wines = JSON.parse(before); update(); };
 }
 
+/* ---------- Photo de l'étiquette ---------- */
+
+// Chaque vin porte `photo: { id, thumb }`. La miniature (3 à 5 Ko) suit le vin partout, même hors
+// ligne. La grande photo est rangée à part : dans ce téléphone (IndexedDB, bien plus vaste que
+// localStorage) et en ligne (api/photo.js), d'où elle est téléchargée la première fois qu'on la regarde.
+const PHOTO_SIDE = 1280;         // plus grand côté, en pixels
+const PHOTO_BYTES = 220 * 1024;  // poids visé
+const usedPhotos = () => new Set(wines.map((w) => w.photo?.id).filter(Boolean));
+
+let photoDb;
+function openPhotoDb() {
+  photoDb ||= new Promise((resolve, reject) => {
+    const req = indexedDB.open('cave-a-vin', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('photos', { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  photoDb.catch(() => { photoDb = null; });
+  return photoDb;
+}
+async function photoStore(mode, work) {
+  const db = await openPhotoDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('photos', mode);
+    const req = work(tx.objectStore('photos'));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+
+// Une photo rangée : { id, bytes, sent } ; sent : déjà en ligne.
+// `unsaved` garde en mémoire celles que le téléphone n'a pas (encore) pu écrire.
+const unsaved = new Map();
+async function keepPhoto(photo) {
+  unsaved.set(photo.id, photo);
+  await photoStore('readwrite', (s) => s.put(photo));
+  if (unsaved.get(photo.id) === photo) unsaved.delete(photo.id);
+}
+async function localPhoto(id) {
+  return unsaved.get(id) || photoStore('readonly', (s) => s.get(id)).catch(() => null);
+}
+
+const toJpeg = (canvas, quality) => new Promise((resolve, reject) =>
+  canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('jpeg'))), 'image/jpeg', quality));
+
+function drawPhoto(img, sx, sy, sw, sh, width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width);
+  canvas.height = Math.round(height);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; // fond des images transparentes
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+// Réduit la photo choisie et en tire la miniature (centre de l'image, au format 3:4).
+async function preparePhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+    const { naturalWidth: w, naturalHeight: h } = img;
+    const scale = Math.min(1, PHOTO_SIDE / Math.max(w, h));
+    const canvas = drawPhoto(img, 0, 0, w, h, w * scale, h * scale);
+    let blob;
+    for (const quality of [0.82, 0.7, 0.55, 0.4]) {
+      blob = await toJpeg(canvas, quality);
+      if (blob.size <= PHOTO_BYTES) break;
+    }
+    const cw = Math.min(w, h * 3 / 4);
+    const ch = Math.min(h, w * 4 / 3);
+    const small = drawPhoto(img, (w - cw) / 2, (h - ch) / 2, cw, ch, 108, 144);
+    return { id: newId(), thumb: small.toDataURL('image/jpeg', 0.7), bytes: await blob.arrayBuffer() };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Miniature à toucher, posée sur la ligne du vin (un bouton ne peut pas en contenir un autre).
+const thumb = (w) => (w.photo
+  ? `<button class="thumb" data-photo="${esc(w.id)}" aria-label="Voir l'étiquette de ${esc(w.name)}"><img src="${esc(w.photo.thumb)}" alt=""></button>`
+  : '');
+
+/* Photo en grand : la miniature d'abord, puis la vraie photo dès qu'elle est là. */
+
+const photoDialog = $('#photo-dialog');
+const photoImg = $('#photo-img');
+let photoUrl = '';
+
+function showPhoto(bytes) {
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = bytes ? URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) : '';
+  if (photoUrl) photoImg.src = photoUrl;
+}
+
+async function openPhoto(wineId) {
+  const w = wines.find((x) => x.id === wineId);
+  if (!w?.photo) return;
+  const { id } = w.photo;
+  const note = $('#photo-status');
+  const title = [w.name, w.vintage].filter(Boolean).join(' ');
+  $('#photo-title').textContent = title;
+  photoImg.alt = `Étiquette de ${title}`;
+  photoImg.src = w.photo.thumb;
+  photoImg.dataset.id = id;
+  note.textContent = '';
+  photoDialog.showModal();
+  let photo = await localPhoto(id);
+  const stillOpen = () => photoDialog.open && photoImg.dataset.id === id;
+  if (!photo && cloud.code) {
+    if (stillOpen()) note.textContent = 'Chargement de la photo…';
+    try {
+      photo = { id, bytes: await fetchPhoto(id), sent: true };
+      keepPhoto(photo).catch(console.error);
+    } catch (e) {
+      if (stillOpen()) {
+        note.textContent = !e.status ? 'Pas de réseau : voici la miniature en attendant.'
+          : e.status === 404 ? "La grande photo n'est pas encore en ligne. Ouvrez l'app sur le téléphone qui l'a prise."
+          : `Voici la miniature. ${e.message}`;
+      }
+      return;
+    }
+  }
+  if (!stillOpen()) return;
+  note.textContent = photo ? '' : "La grande photo n'est pas sur ce téléphone.";
+  if (photo) showPhoto(photo.bytes);
+}
+photoDialog.addEventListener('click', () => photoDialog.close()); // toucher n'importe où referme
+photoDialog.addEventListener('close', () => { showPhoto(null); photoImg.removeAttribute('src'); });
+
+/* Dans le formulaire */
+
+let formPhoto = null;  // photo affichée : { id, thumb } et, si elle vient d'être choisie, bytes
+let formTicket = 0;    // change à chaque ouverture : une photo préparée trop tard est ignorée
+
+function renderFormPhoto(error = '') {
+  $('#photo-preview').hidden = !formPhoto;
+  if (formPhoto) $('#photo-preview').src = formPhoto.thumb;
+  $('#photo-remove').hidden = !formPhoto;
+  $('#photo-error').textContent = error;
+  $('#photo-error').hidden = !error;
+}
+
+for (const input of document.querySelectorAll('#photo-field input')) {
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    const ticket = ++formTicket;
+    const submit = els.form.querySelector('[type=submit]');
+    submit.disabled = true;
+    let error = '';
+    let photo = null;
+    try { photo = await preparePhoto(file); }
+    catch { error = "Cette image n'a pas pu être lue. Essayez-en une autre."; }
+    if (ticket !== formTicket) return;
+    submit.disabled = false;
+    if (photo) formPhoto = photo;
+    renderFormPhoto(error);
+  });
+}
+$('#photo-remove').addEventListener('click', () => { formPhoto = null; renderFormPhoto(); });
+
+// À l'enregistrement du vin : range la grande photo et renvoie ce que le vin garde.
+function takeFormPhoto() {
+  if (!formPhoto) return null;
+  const { id, thumb: small, bytes } = formPhoto;
+  if (bytes) {
+    photosWaiting += 1;
+    keepPhoto({ id, bytes, sent: false }).catch((e) => {
+      console.error('Photo non rangée', e);
+      toast(cloud.code ? "Photo non gardée sur ce téléphone : laissez l'app ouverte pendant l'envoi" : 'Mémoire du téléphone pleine : seule la miniature est gardée');
+    });
+  }
+  return { id, thumb: small };
+}
+
 /* ---------- Formulaire ---------- */
 
 const NUM_FIELDS = ['vintage', 'quantity', 'price', 'drinkFrom', 'drinkUntil'];
@@ -540,6 +728,10 @@ function openForm(w) {
   $('#grape-list').innerHTML = '';
   const grapes = w?.grapes?.length ? w.grapes : [''];
   for (const g of grapes) addGrapeField(g);
+  formTicket += 1;
+  formPhoto = w?.photo || null;
+  f.querySelector('[type=submit]').disabled = false;
+  renderFormPhoto();
   els.dialog.showModal();
   if (!w) f.elements.name.focus();
 }
@@ -574,6 +766,7 @@ els.form.addEventListener('submit', (e) => {
     p.hidden = false;
     return;
   }
+  data.photo = takeFormPhoto();
   const id = els.form.elements.id.value;
   const now = new Date().toISOString();
   if (id) {
@@ -651,17 +844,17 @@ $('#import-input').addEventListener('change', async (e) => {
 const CLOUD_KEY = 'cave-a-vin:cloud';
 const CLOUD_URL = location.hostname.endsWith('github.io') ? 'https://caveavin-kappa.vercel.app/api/cave' : '/api/cave';
 
-// code : code secret ; linked : déjà fusionné une fois avec la cave en ligne ;
-// dirty : changements pas encore envoyés ; savedAt : dernière sauvegarde réussie.
 // code : code secret ; linked : déjà relié une fois à la cave en ligne ;
 // dirty : changements pas encore envoyés ; deleted : vins supprimés à signaler (id -> date) ;
+// oldPhotos : photos qui ne servent plus, à effacer en ligne (id -> date) ;
 // savedAt : dernière sauvegarde réussie.
-const CLOUD_DEFAULT = { code: '', linked: false, dirty: false, deleted: {}, savedAt: null };
+const CLOUD_DEFAULT = { code: '', linked: false, dirty: false, deleted: {}, oldPhotos: {}, savedAt: null };
 let cloud = (() => {
   try { return { ...CLOUD_DEFAULT, ...JSON.parse(localStorage.getItem(CLOUD_KEY)) }; }
   catch { return { ...CLOUD_DEFAULT }; }
 })();
 cloud.deleted = cloud.deleted || {};
+cloud.oldPhotos = cloud.oldPhotos || {};
 let cloudState = cloud.code ? 'idle' : 'off'; // off | idle | busy | offline | error
 let cloudError = '';
 let pushTimer;
@@ -670,17 +863,20 @@ const saveCloud = () => localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud));
 // Tolère majuscules, espaces et tirets « typographiques » du clavier du téléphone.
 const normCode = (c) => (c || '').normalize('NFKC').toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, '');
 
-async function api(method, body) {
-  // Au-delà de 20 s sans réponse, on abandonne (sinon « Synchronisation… » resterait affiché).
+// Au-delà du délai sans réponse, on abandonne (sinon « Synchronisation… » resterait affiché).
+async function callCloud(url, { method = 'GET', body, type, seconds = 20 } = {}) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
-  const res = await fetch(CLOUD_URL, {
+  const timer = setTimeout(() => ctrl.abort(), seconds * 1000);
+  return fetch(url, {
     method,
     cache: 'no-store',
     signal: ctrl.signal,
-    headers: { 'x-cave-code': cloud.code, ...(body ? { 'content-type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+    headers: { 'x-cave-code': cloud.code, ...(type ? { 'content-type': type } : {}) },
+    body,
   }).finally(() => clearTimeout(timer));
+}
+
+async function readReply(res) {
   const data = await res.json().catch(() => null);
   if (!data) {
     // Réponse qui ne vient pas de notre fonction (page de connexion Vercel, adresse absente…).
@@ -691,6 +887,75 @@ async function api(method, body) {
   }
   if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
   return data;
+}
+
+const api = async (method, body) =>
+  readReply(await callCloud(CLOUD_URL, { method, ...(body ? { body: JSON.stringify(body), type: 'application/json' } : {}) }));
+
+/* Photos en ligne : envoi de celles qui attendent, effacement de celles qui ne servent plus. */
+
+const photoAddress = (id) => `${CLOUD_URL.replace(/cave$/, 'photo')}?id=${encodeURIComponent(id)}`;
+const UNDO_DELAY = 10 * 60 * 1000; // laisse le temps d'annuler avant d'effacer une photo en ligne
+let photosWaiting = 0;  // photos de ce téléphone pas encore en ligne
+let photoError = '';
+let photoSync = null;
+let photoSyncAgain = false;
+
+async function fetchPhoto(id) {
+  const res = await callCloud(photoAddress(id), { seconds: 60 });
+  if (!res.ok || !(res.headers.get('content-type') || '').startsWith('image/')) {
+    await readReply(res);
+    throw Object.assign(new Error('Photo illisible.'), { status: 502 });
+  }
+  return res.arrayBuffer();
+}
+
+async function photosToSend() {
+  const used = usedPhotos();
+  const stored = await photoStore('readonly', (s) => s.getAll()).catch(() => []);
+  return [...new Map([...stored, ...unsaved.values()].map((p) => [p.id, p])).values()].filter((p) => !p.sent && used.has(p.id));
+}
+
+async function sendPhotos() {
+  photoError = '';
+  try {
+    const waiting = await photosToSend();
+    photosWaiting = waiting.length;
+    renderCloud();
+    for (const p of waiting) {
+      await readReply(await callCloud(photoAddress(p.id), { method: 'PUT', body: p.bytes, type: 'image/jpeg', seconds: 60 }));
+      photosWaiting -= 1;
+      const sent = { ...p, sent: true };
+      await keepPhoto(sent).catch(() => unsaved.set(p.id, sent));
+      renderCloud();
+    }
+    for (const [id, at] of Object.entries(cloud.oldPhotos)) {
+      if (cloud.dirty || Date.now() - Date.parse(at) < UNDO_DELAY) continue;
+      await readReply(await callCloud(photoAddress(id), { method: 'DELETE' }));
+      if (cloud.oldPhotos[id] === at) delete cloud.oldPhotos[id];
+      saveCloud();
+    }
+  } catch (e) {
+    if (e.status) photoError = e.message; // sans statut : pas de réseau, on réessaiera
+    console.error('Photos en ligne', e);
+  }
+  renderCloud();
+}
+
+// Un seul envoi à la fois ; une demande arrivée entre-temps relance un tour.
+function syncPhotos() {
+  if (photoSync) { photoSyncAgain = true; return; }
+  photoSync = sendPhotos().finally(() => {
+    photoSync = null;
+    if (photoSyncAgain) { photoSyncAgain = false; syncPhotos(); }
+  });
+}
+
+// À l'ouverture : libère la place des photos qui ne sont plus dans la cave.
+async function tidyPhotos() {
+  const used = usedPhotos();
+  const ids = await photoStore('readonly', (s) => s.getAllKeys());
+  for (const id of ids) if (!used.has(id)) await photoStore('readwrite', (s) => s.delete(id));
 }
 
 function cloudFailed(e) {
@@ -747,6 +1012,7 @@ async function pushCloud() {
       saveCloud();
       cloudState = 'idle';
       renderCloud();
+      syncPhotos();
     } catch (e) { cloudFailed(e); }
   })();
   try { await pushing; } finally { pushing = null; }
@@ -780,6 +1046,7 @@ async function pullCloud() {
     }
     cloudState = 'idle';
     renderCloud();
+    syncPhotos();
   } catch (e) { cloudFailed(e); }
 }
 
@@ -796,13 +1063,17 @@ function cloudText() {
   if (cloudState === 'busy') return 'Synchronisation…';
   if (cloudState === 'error') return cloudError;
   if (cloudState === 'offline' || cloud.dirty) return 'Hors ligne : les derniers changements seront envoyés au retour du réseau.';
+  if (photosWaiting) {
+    const n = plural(photosWaiting, 'photo', 'photos');
+    return photoError ? `Vins sauvegardés, mais ${n} pas encore en ligne. ${photoError}` : `Vins sauvegardés. Envoi des photos en attente (${n}).`;
+  }
   return cloud.savedAt ? `Tout est sauvegardé en ligne (${hhmm(cloud.savedAt)}).` : 'Tout est sauvegardé en ligne.';
 }
 
 function renderCloud() {
   const warn = !cloud.code || cloudState === 'error';
   $('#cloud-status').textContent = cloudText();
-  $('#cloud-status').className = 'cloud-status ' + (warn ? 'warn' : cloudState === 'offline' || cloud.dirty ? 'wait' : 'ok');
+  $('#cloud-status').className = 'cloud-status ' + (warn ? 'warn' : cloudState === 'offline' || cloud.dirty || photosWaiting ? 'wait' : 'ok');
   $('#cloud-btn').textContent = cloud.code ? 'Changer le code' : 'Activer la sauvegarde en ligne';
   settingsBtn.classList.toggle('alert', warn);
 }
@@ -844,7 +1115,7 @@ document.addEventListener('visibilitychange', () => {
 
 refreshChoices();
 render();
-pullCloud();
+tidyPhotos().catch(console.error).then(pullCloud);
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 

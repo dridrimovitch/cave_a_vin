@@ -237,3 +237,34 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 #tasting-form.edit .danger { order: 1; flex: 1 0 100%; }
 #tasting-form.edit .actions button:not(.danger) { flex: 1; }
 #tasting-form.edit .spacer { display: none; }
+
+/* Photo de l'étiquette : miniature posée sur la ligne du vin, à toucher pour la voir en grand */
+.line { position: relative; }
+.thumb { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 48px; height: 64px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; cursor: pointer; background: rgba(0,0,0,.12); }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.thumb:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.line.with-photo .row { padding-left: 74px; min-height: 84px; align-content: center; }
+.line.with-photo .entry { grid-template-columns: 2.4rem 1fr auto; min-height: 84px; }
+.line.with-photo .entry .day { margin-right: 0; }
+.line.with-photo .entry .day + span { padding-left: 58px; }
+.entry + .thumb { left: calc(16px + 2.4rem + 10px); }
+
+/* Photo dans le formulaire */
+.photo-field { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+#photo-preview { flex: none; width: 84px; height: 112px; object-fit: cover; border-radius: 14px; }
+.photo-buttons { flex: 1 1 180px; display: flex; flex-wrap: wrap; gap: 8px; }
+#form .photo-buttons .btn, .photo-buttons button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--field); color: var(--ink); font-size: .9rem; font-weight: 600; cursor: pointer; }
+#form .photo-buttons input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; pointer-events: none; }
+.photo-buttons .btn:has(:focus-visible) { outline: 2px solid #C9A66B; outline-offset: 2px; }
+.photo-buttons #photo-remove { background: transparent; border-color: transparent; color: var(--bad); }
+.photo-field .error { flex: 1 0 100%; }
+.actions .primary:disabled { opacity: .5; }
+
+/* Photo en grand */
+#photo-dialog { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0; background: #171312; color: #F6F1EA; }
+#photo-dialog[open] { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: calc(20px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+#photo-dialog figure { margin: 0; flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; gap: 12px; }
+#photo-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+#photo-dialog figcaption { text-align: center; }
+#photo-dialog figcaption span { display: block; font-size: .9rem; opacity: .85; }
+#photo-close { min-height: 46px; padding: 0 24px; border: 0; border-radius: 999px; background: #F6F1EA; color: #2B2523; font-weight: 600; cursor: pointer; }

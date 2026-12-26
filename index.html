@@ -52,6 +52,16 @@
     <form id="form" method="dialog">
       <h2 id="form-title">Ajouter un vin</h2>
       <input type="hidden" name="id">
+      <fieldset id="photo-field" class="photo-field">
+        <legend>Photo de l'étiquette</legend>
+        <img id="photo-preview" alt="Photo choisie" hidden>
+        <div class="photo-buttons">
+          <label class="btn">Prendre une photo<input type="file" accept="image/*" capture="environment"></label>
+          <label class="btn">Choisir une photo<input type="file" accept="image/*"></label>
+          <button type="button" id="photo-remove" hidden>Retirer la photo</button>
+        </div>
+        <p id="photo-error" class="error" role="alert" hidden></p>
+      </fieldset>
       <label>Nom / cuvée *<input name="name" required autocomplete="off"></label>
       <label>Domaine / producteur<input name="producer" autocomplete="off" list="dl-producer"></label>
       <div class="row">
@@ -107,6 +117,14 @@
     </form>
   </dialog>
 
+  <dialog id="photo-dialog" aria-labelledby="photo-title">
+    <figure>
+      <img id="photo-img" alt="">
+      <figcaption><b id="photo-title"></b><span id="photo-status" role="status"></span></figcaption>
+    </figure>
+    <button type="button" id="photo-close">Fermer</button>
+  </dialog>
+
   <dialog id="settings">
     <div class="sheet">
       <h2>Réglages</h2>
@@ -117,7 +135,7 @@
       </section>
       <section>
         <h3>Copie de secours</h3>
-        <p class="hint">Un fichier avec tous vos vins, à garder où vous voulez.</p>
+        <p class="hint">Un fichier avec tous vos vins, à garder où vous voulez. Des photos, il ne contient que les miniatures.</p>
         <button type="button" id="export-btn">Exporter (télécharger une copie)</button>
         <label class="btn">Importer une copie
           <input id="import-input" type="file" accept="application/json,.json" hidden>

@@ -16,6 +16,15 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 - Onglet « Carnet » : toutes les quilles ouvertes, mois par mois. Les dégustations d'un vin sont aussi dans sa fiche. Deux rangées de filtres combinables : couleur, et critère (4 ★ et plus, à noter, trop jeune, à point, trop vieux) ; les compteurs suivent. Toucher une dégustation permet de la compléter ou de remettre la quille en cave.
 - Données : champ `tastings` de chaque vin (`{ id, date, rating, moment, pairing, comment }`), donc dans la même ligne Supabase, sans changement de la base. Supprimer un vin supprime ses dégustations.
 
+## Photo de l'étiquette
+
+- Dans le formulaire : « Prendre une photo » ou « Choisir une photo ». Miniature dans la liste et dans le carnet, photo en grand au toucher.
+- L'app réduit la photo avant de la garder (1 280 px au plus, environ 200 Ko). Le vin porte `photo: { id, thumb }` ; la miniature (quelques Ko) suit donc le vin partout, même hors ligne.
+- La grande photo est gardée dans le téléphone (IndexedDB) et en ligne, dans l'espace fichiers « Storage » de Supabase (`etiquettes`, ou `etiquettes-apercu` pour les aperçus), privé et créé tout seul au premier envoi. `api/photo.js` est le seul accès, avec le même code secret. Variables utilisées, fournies par l'intégration Supabase : `SUPABASE_URL` et `SUPABASE_SECRET_KEY` (à défaut `SUPABASE_SERVICE_ROLE_KEY`).
+- Hors ligne, la photo attend dans le téléphone et part au retour du réseau. Sur un autre appareil, la grande photo est téléchargée la première fois qu'on la regarde, puis gardée.
+- Une photo retirée ou remplacée, ou celle d'un vin supprimé, est effacée en ligne à la première synchronisation après 10 minutes (le temps d'annuler).
+- L'export JSON contient les miniatures, pas les grandes photos.
+
 ## Sauvegarde en ligne (Supabase)
 
 Les vins sont gardés dans le téléphone **et** en ligne, dans une base de données Supabase (offre gratuite), reliée au projet Vercel par l'intégration Supabase de Vercel.
