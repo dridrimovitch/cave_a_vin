@@ -16,6 +16,17 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 - Onglet « Carnet » : toutes les quilles ouvertes, mois par mois. Les dégustations d'un vin sont aussi dans sa fiche. Deux rangées de filtres combinables : couleur, et critère (4 ★ et plus, à noter, trop jeune, à point, trop vieux) ; les compteurs suivent. Toucher une dégustation permet de la compléter ou de remettre la quille en cave.
 - Données : champ `tastings` de chaque vin (`{ id, date, rating, moment, pairing, comment }`), donc dans la même ligne Supabase, sans changement de la base. Supprimer un vin supprime ses dégustations.
 
+## Statistiques
+
+Onglet « Stats », calculé à partir des vins et du carnet, sans donnée supplémentaire ni changement de la base :
+
+- **À boire, année par année** : quilles à point pour chacune des 8 prochaines années (une quille compte chaque année de sa période de garde), années sans rien à point, vins de l'année choisie.
+- **Ce que contient la cave** : quilles en stock par couleur, région, cépage ou millésime.
+- **Ce qui a été bu** : quilles ouvertes par mois sur 12 mois, moment de dégustation, vins les mieux notés (moyenne d'au moins 3 ★).
+- **Budget** : valeur au prix d'achat et prix moyen des quilles en stock dont le prix est connu. C'est le seul endroit où la valeur de la cave est affichée.
+
+Toucher un vin ouvre sa fiche dans sa tuile.
+
 ## Photo de l'étiquette
 
 - Dans le formulaire : « Prendre une photo » ou « Choisir une photo ». Miniature dans la liste et dans le carnet, photo en grand au toucher.

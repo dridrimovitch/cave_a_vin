@@ -172,7 +172,9 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 .cloud-status.wait::before { background: #C9A66B; }
 .cloud-status.warn::before { background: var(--bad); }
 .tab { position: relative; }
-.tabs-left { display: grid; grid-template-columns: 1fr 1fr; padding-left: 10px; }
+.tabs-left, .tabs-right { display: grid; grid-template-columns: 1fr 1fr; }
+.tabs-left { padding-left: 10px; }
+.tabs-right { padding-right: 10px; }
 .tab[aria-current=page] { color: var(--wine); font-weight: 700; }
 .tab.alert::after { content: ""; position: absolute; top: 2px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--bad); border: 2px solid var(--bar); }
 
@@ -268,3 +270,43 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 #photo-dialog figcaption { text-align: center; }
 #photo-dialog figcaption span { display: block; font-size: .9rem; opacity: .85; }
 #photo-close { min-height: 46px; padding: 0 24px; border: 0; border-radius: 999px; background: #F6F1EA; color: #2B2523; font-weight: 600; cursor: pointer; }
+
+/* Statistiques */
+.stats { overflow-y: auto; padding: 2px 16px calc(100px + env(safe-area-inset-bottom)); }
+.card { background: #FFFCF7; border: 1px solid #EDE5DA; border-radius: 26px; padding: 18px 16px; margin-bottom: 12px; }
+.card > * { margin: 0; }
+.card > * + * { margin-top: 12px; }
+.card h2 { font: 400 1.25rem/1.15 var(--display); }
+.card h3 { font-size: .98rem; font-weight: 700; margin-top: 20px; }
+.card .hint { color: var(--muted); font-size: .88rem; }
+.card .pills { margin-inline: -16px; }
+.cols { list-style: none; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: end; }
+.cols button, .cols li { border: 0; background: none; padding: 6px 0; border-radius: 12px; display: grid; justify-items: center; align-content: end; height: 100%; }
+.cols button { cursor: pointer; }
+.cols b { font-size: .9rem; font-weight: 700; line-height: 1.3; }
+.cols i { width: 60%; max-width: 24px; min-height: 2px; border-radius: 5px 5px 0 0; background: #CDA9A9; }
+.cols span:not(.sr) { width: 100%; border-top: 1px solid var(--border); padding-top: 4px; text-align: center; font-size: .8rem; color: var(--muted); }
+.cols button[aria-pressed=true] i { background: var(--wine); }
+.cols button[aria-pressed=true] span { color: var(--wine); font-weight: 700; }
+.cols.months i { background: var(--wine); }
+.bars { list-style: none; padding: 0; display: grid; gap: 10px; }
+.bars li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: .95rem; }
+.bars .name { overflow-wrap: anywhere; }
+.bars .track { grid-column: 1 / -1; height: 10px; border-radius: 0 5px 5px 0; background: #F1E9DF; overflow: hidden; }
+.bars i { display: block; height: 100%; box-shadow: inset 0 0 0 1px rgba(43,37,35,.22); border-radius: 0 5px 5px 0; background: var(--wine); }
+.bars .muted { color: var(--muted); }
+.bars .muted i { background: #B9ADA5; }
+.stat-wines { list-style: none; padding: 0; }
+.stat-wines button { width: 100%; min-height: 48px; padding: 7px 0; border: 0; border-top: 1px solid var(--border); background: none; text-align: left; cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+.stat-wines li:first-child button { border-top: 0; }
+.stat-wines i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(43,37,35,.2); }
+.stat-wines .name b { display: block; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.stat-wines .name span { font-weight: 400; color: var(--muted); }
+.stat-wines small { display: block; font-size: .85rem; color: var(--muted); }
+.stat-wines .value { font-weight: 700; white-space: nowrap; }
+.more-btn { width: 100%; min-height: 44px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); font-weight: 600; cursor: pointer; }
+.money { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.money > div { display: flex; flex-direction: column; justify-content: space-between; }
+.money dt { font-size: .88rem; color: var(--muted); }
+.money dd { margin: 2px 0 0; font: 400 1.5rem/1.15 var(--display); color: var(--wine); white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

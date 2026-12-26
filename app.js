@@ -118,7 +118,7 @@ const STATUS = { ready: 'À boire', wait: 'À garder', past: 'Apogée dépassée
 const quilles = (n) => (n > 1 ? 'quilles' : 'quille');
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
-let view = 'cave';    // cave | carnet
+let view = 'cave';    // cave | carnet | stats
 let open = '';        // couleur de la tuile ouverte ('' = accueil)
 let filter = 'all';   // all | ready | wait | empty
 let expanded = null;  // id du vin déplié
@@ -126,6 +126,7 @@ let expanded = null;  // id du vin déplié
 const els = {
   stack: $('#stack'),
   journal: $('#journal'),
+  stats: $('#stats'),
   counts: $('#counts'),
   title: $('#title'),
   dialog: $('#dialog'),
@@ -160,14 +161,15 @@ function refreshChoices() {
 }
 
 function render() {
-  const carnet = view === 'carnet';
-  els.stack.hidden = carnet;
-  els.journal.hidden = !carnet;
-  for (const [id, on] of [['#home-btn', !carnet], ['#journal-btn', carnet]]) {
-    if (on) $(id).setAttribute('aria-current', 'page');
+  els.stack.hidden = view !== 'cave';
+  els.journal.hidden = view !== 'carnet';
+  els.stats.hidden = view !== 'stats';
+  for (const [id, v] of [['#home-btn', 'cave'], ['#journal-btn', 'carnet'], ['#stats-btn', 'stats']]) {
+    if (v === view) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   }
-  if (carnet) return renderJournal();
+  if (view === 'carnet') return renderJournal();
+  if (view === 'stats') return renderStats();
   const all = inStock(wines);
   const info = COLOR_INFO[open];
   els.title.innerHTML = info ? `Ce soir,<br>${esc(info.ask)}&nbsp;?` : 'Une quille<br>pour ce soir&nbsp;?';
@@ -491,6 +493,210 @@ tastingForm.addEventListener('submit', (e) => {
   update();
   if (current.isNew) stockToast(current);
   else toast('Dégustation enregistrée');
+});
+
+/* ---------- Statistiques ---------- */
+
+// Tout est calculé à partir des vins et de leurs dégustations : rien de plus à saisir.
+const STATS_YEARS = 8;   // années montrées dans « À boire, année par année »
+const STATS_ROWS = 6;    // lignes montrées avant « Tout afficher »
+const STATS_BY = {
+  color: { label: 'Couleur', of: (w) => [COLOR_INFO[colorOf(w)].many] },
+  region: { label: 'Région', of: (w) => [w.region] },
+  grape: { label: 'Cépage', of: (w) => w.grapes || [], note: 'Un assemblage compte pour chacun de ses cépages.' },
+  vintage: { label: 'Millésime', of: (w) => [w.vintage], none: 'Sans millésime' },
+};
+let statsBy = 'color';
+let statsAll = false;       // toutes les lignes de la répartition
+let statsYear = null;       // année choisie (null = cette année)
+let statsYearAll = false;   // tous les vins de l'année choisie
+
+const euros = (n, digits = 0) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: digits, maximumFractionDigits: digits });
+const readyIn = (w, y) => Boolean(w.drinkFrom || w.drinkUntil) && (w.drinkFrom || 0) <= y && y <= (w.drinkUntil || Infinity);
+const wineTitle = (w) => `${esc(w.name)}${w.vintage ? ` <span>${esc(w.vintage)}</span>` : ''}`;
+const andList = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list[list.length - 1]}` : `${list[0]}`);
+
+// Quilles par valeur : { label, n }, les non renseignées à part et toujours en dernier.
+function countBy(ws, { of, none = 'Non renseigné' }) {
+  const groups = new Map();
+  let missing = 0;
+  for (const w of ws) {
+    const values = new Map(of(w).map((v) => (v ?? '').toString().trim()).filter(Boolean).map((v) => [norm(v), v]));
+    if (!values.size) missing += w.quantity;
+    for (const [key, label] of values) {
+      if (!groups.has(key)) groups.set(key, { label, n: 0 });
+      groups.get(key).n += w.quantity;
+    }
+  }
+  return { rows: [...groups.values()], missing: missing ? { label: none, n: missing, muted: true } : null };
+}
+
+// Barres horizontales : { label, n, text, color, muted }.
+function bars(rows) {
+  const max = Math.max(...rows.map((r) => r.n), 1);
+  return `<ul class="bars">${rows.map((r) => `<li${r.muted ? ' class="muted"' : ''}>
+    <span class="name">${esc(r.label)}</span><b>${esc(r.text ?? r.n)}</b>
+    <span class="track"><i style="width:${(r.n / max) * 100}%${r.color ? `;background:${r.color}` : ''}"></i></span></li>`).join('')}</ul>`;
+}
+
+const wineList = (rows) => `<ul class="stat-wines">${rows.map(({ w, info, value }) =>
+  `<li><button data-wine="${esc(w.id)}"><i style="background:${COLOR_INFO[colorOf(w)].bg}"></i>
+    <span class="name"><b>${wineTitle(w)}</b>${info ? `<small>${info}</small>` : ''}</span><span class="value">${value}</span></button></li>`).join('')}</ul>`;
+
+const statsCard = (title, body) => `<section class="card"><h2>${title}</h2>${body}</section>`;
+
+/* À boire : une quille est comptée chaque année où elle est à point. */
+function statsAhead(stock) {
+  const now = thisYear();
+  const dated = stock.filter((w) => drinkStatus(w) !== 'unknown');
+  const unknown = sum(stock) - sum(dated);
+  const missing = unknown ? `<p class="hint">${plural(unknown, 'quille', 'quilles')} sans période de garde, non ${unknown > 1 ? 'comptées' : 'comptée'} ici.</p>` : '';
+  const title = 'À boire, année par année';
+  if (!dated.length) return statsCard(title, `<p class="hint">Indiquez la période de garde de vos vins pour voir quand les boire.</p>${missing}`);
+
+  const years = Array.from({ length: STATS_YEARS }, (_, i) => now + i);
+  if (!years.includes(statsYear)) statsYear = now;
+  const counts = years.map((y) => sum(dated.filter((w) => readyIn(w, y))));
+  const max = Math.max(...counts, 1);
+  const cols = years.map((y, i) => `<button data-year="${y}" aria-pressed="${y === statsYear}" aria-label="${y} : ${plural(counts[i], 'quille', 'quilles')} à point">
+    <b>${counts[i]}</b><i style="height:${(counts[i] / max) * 92}px"></i><span>${y}</span></button>`).join('');
+
+  const last = (w) => w.drinkUntil === statsYear;
+  const list = dated.filter((w) => readyIn(w, statsYear))
+    .sort((a, b) => (a.drinkUntil || 9999) - (b.drinkUntil || 9999) || (a.name || '').localeCompare(b.name || '', 'fr'));
+  const shown = statsYearAll ? list : list.slice(0, 4);
+  const n = sum(list);
+  const urgent = sum(list.filter(last));
+  const gaps = years.filter((y, i) => !counts[i]);
+  const past = sum(dated.filter((w) => drinkStatus(w) === 'past'));
+  const later = sum(dated.filter((w) => w.drinkFrom > years[STATS_YEARS - 1]));
+  const notes = [
+    gaps.length ? `<strong>Rien à point en ${andList(gaps)}.</strong>` : '',
+    past ? `${plural(past, 'quille a', 'quilles ont')} dépassé ${past > 1 ? 'leur' : 'son'} apogée.` : '',
+    later ? `${plural(later, 'quille', 'quilles')} à garder au-delà de ${years[STATS_YEARS - 1]}.` : '',
+  ].filter(Boolean).join(' ');
+  return statsCard(title, `<p class="hint">Quilles à point chaque année, si vous n'en ouvrez aucune d'ici là. Touchez une année.</p>
+    <div class="cols" role="group" aria-label="Choisir une année">${cols}</div>
+    ${notes ? `<p>${notes}</p>` : ''}
+    <h3>${n ? `${plural(n, 'quille', 'quilles')} à point en ${statsYear}${urgent ? `, dont ${urgent} pour la dernière année` : ''}` : `Aucune quille à point en ${statsYear}`}</h3>
+    ${wineList(shown.map((w) => ({ w, info: last(w) ? 'Dernière année' : w.drinkUntil ? `Jusqu'en ${esc(w.drinkUntil)}` : '', value: `× ${w.quantity}` })))}
+    ${list.length > shown.length ? `<button class="more-btn" data-year-all>Voir les ${list.length} vins</button>` : ''}
+    ${missing}`);
+}
+
+function statsStock(stock) {
+  const by = STATS_BY[statsBy];
+  const { rows, missing } = countBy(stock, by);
+  if (statsBy === 'vintage') rows.sort((a, b) => b.label - a.label);
+  else rows.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'fr'));
+  if (statsBy === 'color') for (const r of rows) r.color = Object.values(COLOR_INFO).find((c) => c.many === r.label).bg;
+  const all = missing ? [...rows, missing] : rows;
+  const folded = !statsAll && all.length > STATS_ROWS + 1;
+  return statsCard('Ce que contient la cave', `<div class="pills" role="group" aria-label="Répartir par">${Object.entries(STATS_BY).map(([k, v]) =>
+    `<button data-by="${k}" aria-pressed="${k === statsBy}">${v.label}</button>`).join('')}</div>
+    ${bars(folded ? all.slice(0, STATS_ROWS) : all)}
+    ${folded ? `<button class="more-btn" data-by-all>Tout afficher (${all.length})</button>` : ''}
+    ${by.note ? `<p class="hint">${by.note}</p>` : ''}`);
+}
+
+function statsDrunk() {
+  const entries = wines.flatMap((w) => tastingsOf(w).map((t) => ({ w, t })));
+  const title = 'Ce qui a été bu';
+  if (!entries.length) return statsCard(title, `<p class="hint">Cette partie se remplira quand vous toucherez « J'en ai bu une » dans la fiche d'un vin.</p>`);
+  const d = new Date();
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const m = new Date(d.getFullYear(), d.getMonth() - 11 + i, 1);
+    const key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+    return {
+      n: entries.filter(({ t }) => (t.date || '').startsWith(key)).length,
+      letter: m.toLocaleDateString('fr-FR', { month: 'narrow' }),
+      name: m.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }),
+    };
+  });
+  const total = months.reduce((s, m) => s + m.n, 0);
+  const max = Math.max(...months.map((m) => m.n), 1);
+  const judged = entries.filter(({ t }) => MOMENTS[t.moment]);
+  const best = wines.map((w) => {
+    const rated = tastingsOf(w).filter((t) => t.rating);
+    return { w, count: rated.length, mean: rated.reduce((s, t) => s + t.rating, 0) / rated.length };
+  }).filter((r) => r.mean >= 3).sort((a, b) => b.mean - a.mean || b.count - a.count).slice(0, 5);
+  return statsCard(title, `<h3>${plural(total, 'quille', 'quilles')} sur les 12 derniers mois</h3>
+    <ul class="cols months">${months.map((m) => `<li title="${esc(`${m.name} : ${m.n}`)}"><b aria-hidden="true">${m.n || ''}</b><i style="height:${(m.n / max) * 70}px"></i><span aria-hidden="true">${esc(m.letter)}</span><span class="sr">${esc(`${m.name} : ${m.n}`)}</span></li>`).join('')}</ul>
+    ${judged.length ? `<h3>Bues au bon moment ?</h3>${bars(Object.entries(MOMENTS).map(([k, label]) => ({ label, n: judged.filter(({ t }) => t.moment === k).length })))}
+      <p class="hint">Sur ${plural(judged.length, 'dégustation', 'dégustations')} où le moment est noté.</p>` : ''}
+    ${best.length ? `<h3>Les mieux notés</h3>${wineList(best.map(({ w, count, mean }) => ({
+      w,
+      info: `${plural(count, 'dégustation', 'dégustations')}${w.quantity ? `, ${w.quantity} en cave` : ', plus en cave'}`,
+      value: `${mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ★`,
+    })))}` : ''}`);
+}
+
+function statsBudget(stock) {
+  const priced = stock.filter((w) => w.price != null);
+  const title = 'Budget';
+  const n = sum(priced);
+  if (!n) return statsCard(title, `<p class="hint">Indiquez le prix de vos vins pour voir la valeur de la cave.</p>`);
+  const worth = (ws) => ws.reduce((s, w) => s + w.price * w.quantity, 0);
+  const total = worth(priced);
+  const missing = sum(stock) - n;
+  const rows = shownColors().map((v) => ({ label: COLOR_INFO[v].many, color: COLOR_INFO[v].bg, n: worth(priced.filter((w) => colorOf(w) === v)) }))
+    .filter((r) => r.n).sort((a, b) => b.n - a.n).map((r) => ({ ...r, text: euros(r.n) }));
+  return statsCard(title, `<dl class="money"><div><dt>Valeur de la cave</dt><dd>${euros(total)}</dd></div><div><dt>Prix moyen d'une quille</dt><dd>${euros(total / n, 2)}</dd></div></dl>
+    ${rows.length > 1 ? bars(rows) : ''}
+    <p class="hint">Au prix d'achat, pour les quilles encore en cave.${missing ? ` ${plural(missing, 'quille', 'quilles')} sans prix, non ${missing > 1 ? 'comptées' : 'comptée'}.` : ''}</p>`);
+}
+
+function renderStats() {
+  const stock = inStock(wines);
+  const n = sum(stock);
+  els.title.innerHTML = 'La cave<br>en chiffres';
+  els.counts.innerHTML =
+    `<div><b>${n}</b><span>${quilles(n)}<br>en cave</span></div>` +
+    `<div><b>${stock.length}</b><span>${stock.length > 1 ? 'vins<br>différents' : 'vin<br>différent'}</span></div>`;
+  const scrolled = els.stats.querySelector('.pills')?.scrollLeft || 0;
+  els.stats.innerHTML = (stock.length
+    ? statsAhead(stock) + statsStock(stock)
+    : statsCard('La cave est vide', '<p class="hint">Ajoutez un vin avec le bouton + pour voir vos statistiques.</p>')) +
+    statsDrunk() + (stock.length ? statsBudget(stock) : '');
+  const pills = els.stats.querySelector('.pills');
+  if (pills) pills.scrollLeft = scrolled;
+}
+
+// Depuis les statistiques, toucher un vin ouvre sa fiche dans sa tuile.
+function showWine(w) {
+  view = 'cave';
+  open = colorOf(w);
+  filter = w.quantity > 0 ? 'all' : 'empty';
+  expanded = w.id;
+  render();
+  const row = els.stack.querySelector('.wine.x .row');
+  row?.scrollIntoView({ block: 'nearest' });
+  row?.focus({ preventScroll: true });
+}
+
+$('#stats-btn').addEventListener('click', () => {
+  view = 'stats';
+  statsYear = null;
+  statsAll = statsYearAll = false;
+  render();
+  els.stats.scrollTop = 0;
+});
+els.stats.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.wine) {
+    const w = wines.find((x) => x.id === d.wine);
+    if (w) showWine(w);
+    return;
+  }
+  let focus;
+  if (d.year) { statsYear = Number(d.year); statsYearAll = false; focus = `[data-year="${d.year}"]`; }
+  else if (d.by) { statsBy = d.by; statsAll = false; focus = `[data-by="${d.by}"]`; }
+  else if ('yearAll' in d) statsYearAll = true;
+  else if ('byAll' in d) statsAll = true;
+  render();
+  if (focus) els.stats.querySelector(focus)?.focus({ preventScroll: true });
 });
 
 /* ---------- Toast avec annulation ---------- */

@@ -26,6 +26,7 @@
 
     <div class="stack" id="stack"></div>
     <div class="journal" id="journal" hidden></div>
+    <div class="stats" id="stats" hidden></div>
 
     <nav class="tabbar" aria-label="Menu principal">
       <div class="tabs-left">
@@ -41,10 +42,16 @@
       <button id="add-btn" class="tab-add" aria-label="Ajouter un vin">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
+      <div class="tabs-right">
+      <button class="tab" id="stats-btn" aria-label="Statistiques">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5h4V20H4zM10 4h4v16h-4zM16 9h4v11h-4z"/></svg>
+        <span>Stats</span>
+      </button>
       <button class="tab" id="settings-btn" aria-label="Réglages">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
         <span>Réglages</span>
       </button>
+      </div>
     </nav>
   </div>
 
