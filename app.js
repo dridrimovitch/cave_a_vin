@@ -214,6 +214,12 @@ function guard(w) {
   if (s === 'past') return { cls: `is-${s}`, text: `Apogée dépassée depuis ${w.drinkUntil}` };
   return { cls: `is-${s}`, text: 'Garde non renseignée' };
 }
+// La couleur du vin, en pastille et en toutes lettres : une photo d'étiquette ne la montre pas.
+const colorTag = (w, text = '') => {
+  const v = colorOf(w);
+  const name = v === 'liquoreux' ? 'Liquoreux' : v === 'autre' ? 'Autre' : colorLabel(v);
+  return `<small class="said"><i class="tint" style="background:${COLOR_INFO[v].bg}"></i><strong>${name}</strong>${text ? ` · ${text}` : ''}</small>`;
+};
 const wineSub = (w) => [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
 
 // Une ligne de vin, la même partout : vignette, nom, domaine, garde, et une valeur à droite.
@@ -542,7 +548,7 @@ function renderJournal() {
   const list = [...months].map(([month, list]) => `<h2>${esc(month)}</h2><ul class="rows">${list.map(({ w, t }) => {
     const text = [MOMENTS[t.moment], t.pairing, t.comment].filter(Boolean).map(esc).join(' · ');
     return wineRow(w, t.rating ? `<span class="stars">${esc(t.rating)} ★</span>` : hasDetails(t) ? '' : '<span class="todo">À noter</span>',
-      text ? `<small class="said">${text}</small>` : '', `data-tasting="${esc(t.id)}" data-id="${esc(w.id)}"`, `<span class="day">${Number(t.date.slice(8))}</span>`);
+      colorTag(w, text), `data-tasting="${esc(t.id)}" data-id="${esc(w.id)}"`, `<span class="day">${Number(t.date.slice(8))}</span>`);
   }).join('')}</ul>`).join('');
   els.journal.innerHTML = filters + (list || (entries.length
     ? '<p class="none">Aucune quille ne correspond à ces deux filtres. <button data-jclear>Tout afficher</button></p>'
@@ -933,7 +939,7 @@ function renderWishes() {
 }
 
 const wishRow = (w) => wineRow(w, w.price != null ? `<span class="seen-price">${esc(w.price.toLocaleString('fr-FR'))} €</span>` : '',
-  w.seenAt ? `<small class="said">Repéré ${esc(w.seenAt)}</small>` : '');
+  colorTag(w, w.seenAt ? `Repéré ${esc(w.seenAt)}` : ''));
 
 $('#wish-btn').addEventListener('click', () => {
   wishColor = '';
