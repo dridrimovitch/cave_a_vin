@@ -4,12 +4,14 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 
 ## Design « tuiles » (décembre 2026)
 
-- Accueil : titre « Une quille pour ce soir ? », une ligne de résumé (quilles en cave, dont à boire) et une tuile par couleur de vin.
+- Accueil : titre « Une quille pour ce soir ? », une ligne de résumé (quilles en cave, bouton « à boire », loupe) et une tuile par couleur de vin.
 - Toucher une tuile l'ouvre en plein écran : filtres (Toutes, À boire, À garder, Épuisés) et liste des vins sur fond clair, avec la garde en toutes lettres. Sans photo, la vignette est une bouteille à la couleur du vin.
 - Toucher un vin (ici ou dans les statistiques) ouvre sa fiche en plein écran : étiquette, quilles en cave, note moyenne, quilles déjà bues, barre de garde, détails et dégustations, avec « J'en ai bu une », « + 1 quille » et « Modifier ». En revenant, la liste reste où elle était.
 - Bouton « + Ajouter un rouge / un blanc… » en bas de chaque liste, qui ouvre le formulaire avec la couleur déjà choisie.
 - Polices : Rammetto One (titres), Inter Tight (texte). Mode clair uniquement pour l'instant.
-- La recherche plein texte et le mode sombre de la version précédente ne sont pas repris dans ce design.
+- « À boire » : tous les vins à point, toutes couleurs réunies, le plus pressé d'abord (« À ouvrir vite » : garde finie d'ici la fin de l'an prochain ; « Rien ne presse » ; « Apogée dépassée », non comptée dans le total). Filtre par couleur.
+- Recherche (loupe de l'accueil) : nom, domaine, appellation, couleur, millésime, région, cépages, notes, sans tenir compte des accents ni de l'ordre des mots. Elle couvre la cave, les vins épuisés et les souhaits. Champ vide : toute la cave de A à Z.
+- Le mode sombre de la version précédente n'est pas repris dans ce design.
 
 ## Carnet de dégustation
 

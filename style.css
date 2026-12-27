@@ -38,6 +38,19 @@ header h1 { margin: 0; font: 400 clamp(1.9rem, 8.6vw, 2.6rem)/1.05 var(--display
 .counts p b { font-weight: 800; }
 .counts p .go { color: var(--ok); }
 
+/* Accueil : « à boire » ouvre la liste, la loupe la recherche. Zones de 44 px sans épaissir la ligne. */
+.app[data-view=cave] .counts { display: flex; align-items: center; margin-block: -10px 6px; padding-right: 14px; min-height: 44px; }
+.app[data-view=cave] .counts button { background: none; color: var(--ink); padding: 0; }
+.app[data-view=cave] .counts p { white-space: nowrap; }
+@media (max-width: 350px) { .app[data-view=cave] .counts p span { display: none; } }
+.counts .to-drink { margin-left: 10px; }
+.to-drink span { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 9px 0 12px; border: 1px solid #D9CEC2; border-radius: 999px; background: #FFFCF7; }
+.to-drink b { font-weight: 800; }
+.to-drink svg { width: 13px; height: 13px; }
+.counts .go { color: var(--ok); }
+.counts .to-search { margin-left: auto; width: 44px; display: grid; place-items: center; }
+.to-search svg { width: 23px; height: 23px; }
+
 /* Carnet, stats et souhaits : le titre tient sur une ligne */
 .app:not([data-view=cave]) header { padding-bottom: 4px; }
 .app:not([data-view=cave]) header h1 { font-size: 1.75rem; }
@@ -103,6 +116,17 @@ header h1 { margin: 0; font: 400 clamp(1.9rem, 8.6vw, 2.6rem)/1.05 var(--display
 .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .seg button { min-height: 40px; padding: 0 clamp(10px, 3.4vw, 14px); border: 1px solid var(--line); border-radius: 999px; background: transparent; font-size: .88rem; font-weight: 600; cursor: pointer; }
 .seg button[aria-pressed=true] { background: var(--fg); color: var(--c); border-color: var(--fg); }
+/* À boire et recherche : toutes couleurs réunies, donc un en-tête neutre */
+.page-top .pills { grid-column: 1 / -1; }
+.page.plain h3 { margin: 20px 0 2px; font-size: .95rem; font-weight: 700; }
+.page.plain h3 span { font-weight: 400; color: var(--muted); }
+.page.plain .rows + h3 { margin-top: 28px; }
+.page .aside { margin: 24px 0 0; font-size: .88rem; color: var(--muted); }
+.search-top { grid-template-columns: auto 1fr; }
+.search-box { position: relative; }
+.search-box svg { position: absolute; left: 14px; top: 13px; width: 20px; height: 20px; color: var(--muted); pointer-events: none; }
+.search-box input { width: 100%; height: 46px; padding: 0 12px 0 42px; border: 1px solid transparent; border-radius: 999px; background: #FFFCF7; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.search-box input::placeholder { color: var(--muted); opacity: 1; }
 .round { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: #FFFCF7; color: #2B2523; display: grid; place-items: center; cursor: pointer; }
 .round svg { width: 20px; height: 20px; }
 .scroller { flex: 1; overflow-y: auto; }
