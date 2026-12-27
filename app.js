@@ -216,12 +216,11 @@ function guard(w) {
 }
 const wineSub = (w) => [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
 
-// Une ligne de vin : vignette, nom, domaine, garde et nombre de quilles.
-function wineRow(w) {
-  const g = guard(w);
+// Une ligne de vin, la même partout : vignette, nom, domaine, garde, et une valeur à droite.
+function wineRow(w, right, extra = '', attrs = `data-w="${esc(w.id)}"`, before = '') {
   const sub = wineSub(w);
-  return `<li><button class="wine-row" data-w="${esc(w.id)}">${picture(w)}
-    <span class="txt"><b>${esc(w.name)}${w.vintage ? ` <span>${esc(w.vintage)}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}<small class="guard ${g.cls}">${g.text}</small></span><span class="qty">${w.quantity || 0}</span></button></li>`;
+  return `<li><button class="wine-row" ${attrs}>${before}${picture(w)}
+    <span class="txt"><b>${esc(w.name)}${w.vintage ? ` <span>${esc(w.vintage)}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}${extra}</span>${right}</button></li>`;
 }
 
 /* Une couleur, en plein écran */
@@ -250,7 +249,10 @@ function renderPage() {
       <div class="seg" role="group" aria-label="Filtrer">${f('all', 'Toutes')}${f('ready', 'À boire')}${f('wait', 'À garder')}${hasEmpty ? f('empty', 'Épuisés') : ''}</div>
     </div>
     <div class="scroller">
-      ${list.length ? `<ul class="rows">${list.map(wineRow).join('')}</ul>` : `<p class="empty">${stock.length ? 'Aucun vin dans ce filtre.' : 'Pas encore de quille ici.'}</p>`}
+      ${list.length ? `<ul class="rows">${list.map((w) => {
+        const g = guard(w);
+        return wineRow(w, `<span class="qty">${w.quantity || 0}</span>`, `<small class="guard ${g.cls}">${g.text}</small>`);
+      }).join('')}</ul>` : `<p class="empty">${stock.length ? 'Aucun vin dans ce filtre.' : 'Pas encore de quille ici.'}</p>`}
       <div class="nav"><button data-add>+ Ajouter ${esc(ci.a)}</button>${next !== open ? `<button data-next="${next}">${COLOR_INFO[next].many} →</button>` : ''}</div>
     </div>`;
   els.page.querySelector('.scroller').scrollTop = scrolled;
@@ -321,8 +323,9 @@ function renderFiche() {
     ['Région', w.region],
     [w.grapes?.length > 1 ? 'Cépages' : 'Cépage', (w.grapes || []).join(', ')],
     ['Couleur', colorLabel(w.color)],
-    ['Prix', w.price != null ? `${w.price.toLocaleString('fr-FR')} € la quille` : ''],
+    ['Prix', !w.wish && w.price != null ? `${w.price.toLocaleString('fr-FR')} € la quille` : ''],
     ['Repéré', w.seenAt],
+    ['Noté le', w.wish && w.createdAt ? new Date(w.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : ''],
     ['Notes', w.notes],
   ].filter(([, v]) => v);
   const scrolled = els.fiche.dataset.id === w.id ? els.fiche.querySelector('.scroller')?.scrollTop || 0 : 0;
@@ -338,17 +341,19 @@ function renderFiche() {
       <div class="sheet-body">
         <h2>${esc(w.name)}</h2>
         <p class="sub">${[sub, w.vintage ? esc(w.vintage) : ''].filter(Boolean).join(' · ')}</p>
-        <dl class="trio">
+        ${w.wish ? '' : `<dl class="trio">
           <div><dt>En cave</dt><dd>${q}</dd></div>
           <div><dt>Ma note</dt><dd>${rated.length ? `${mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ★` : '–'}</dd></div>
           <div><dt>Déjà bues</dt><dd>${tastingsOf(w).length}</dd></div>
         </dl>
-        <section class="keep"><p class="guard ${g.cls}">${g.text}</p>${guardBar(w)}</section>
+        <section class="keep"><p class="guard ${g.cls}">${g.text}</p>${guardBar(w)}</section>`}
+        ${w.wish && w.price != null ? `<p class="seen">Vu à <b>${esc(w.price.toLocaleString('fr-FR'))} €</b></p>` : ''}
         ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
         ${pastTastings(w)}
       </div>
     </div>
-    <div class="fiche-acts"><button class="main" data-act="dec" ${q ? '' : 'disabled'}>J'en ai bu une</button><button data-act="inc">+ 1 quille</button></div>`;
+    <div class="fiche-acts">${w.wish ? '<button class="main" data-buy>Je l\'ai acheté</button>'
+      : `<button class="main" data-act="dec" ${q ? '' : 'disabled'}>J'en ai bu une</button><button data-act="inc">+ 1 quille</button>`}</div>`;
   els.fiche.querySelector('.scroller').scrollTop = scrolled;
   if (w.photo) sharpen(w.photo.id);
 }
@@ -418,7 +423,8 @@ els.fiche.addEventListener('click', (e) => {
   if ('close' in d) return closeWine();
   if (d.photo) return openPhoto(d.photo);
   if (d.tasting) return openTasting(d.id, d.tasting);
-  if (d.act === 'edit') return openForm(w);
+  if ('buy' in d) return openForm(w, 'buy');
+  if (d.act === 'edit') return openForm(w, w.wish ? 'wish' : 'cave');
   if (d.act === 'inc') {
     const undo = snapshot();
     w.quantity = (w.quantity || 0) + 1;
@@ -509,10 +515,9 @@ function journalFilters(entries) {
   if (!colors.includes(journalColor)) journalColor = '';
   if (!filters.includes(journalFilter)) journalFilter = '';
   if (!entries.length) return '';
-  return `<div class="pills" role="group" aria-label="Filtrer par couleur">${colors.map((v) =>
-    `<button data-jc="${v}" aria-pressed="${v === journalColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>
-    ${filters.length ? `<div class="pills" role="group" aria-label="Filtrer par dégustation">${filters.map((k) =>
-      `<button data-jf="${k}" aria-pressed="${k === journalFilter}">${JOURNAL_FILTERS[k].label}</button>`).join('')}</div>` : ''}`;
+  return `<div class="pills" role="group" aria-label="Filtrer le carnet">${filters.map((k) =>
+      `<button data-jf="${k}" aria-pressed="${k === journalFilter}">${JOURNAL_FILTERS[k].label}</button>`).join('')}${colors.map((v) =>
+    `<button data-jc="${v}" aria-pressed="${v === journalColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>`;
 }
 
 function renderJournal() {
@@ -524,10 +529,8 @@ function renderJournal() {
   const n = all.filter(({ t }) => (t.date || '').startsWith(year)).length;
   const rated = all.filter(({ t }) => t.rating);
   const mean = rated.reduce((s, { t }) => s + t.rating, 0) / rated.length;
-  els.title.innerHTML = 'Les quilles<br>déjà bues';
-  els.counts.innerHTML =
-    `<div><b>${n}</b><span>${quilles(n)}<br>en ${year}</span></div>` +
-    `<div><b>${rated.length ? mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) : '–'}</b><span>de note<br>moyenne</span></div>`;
+  els.title.textContent = 'Déjà bues';
+  els.counts.innerHTML = `<p><b>${n}</b> ${quilles(n)} en ${year}${rated.length ? `, <b>${mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ★</b> de moyenne` : ''}</p>`;
 
   const months = new Map();
   for (const e of all) {
@@ -536,15 +539,10 @@ function renderJournal() {
     months.get(key).push(e);
   }
   const scrolled = [...els.journal.querySelectorAll('.pills')].map((p) => p.scrollLeft);
-  const list = [...months].map(([month, list]) => `<h2>${esc(month)}</h2><ul>${list.map(({ w, t }) => {
-    const ci = COLOR_INFO[colorOf(w)];
-    const text = [t.pairing, t.comment].filter(Boolean).map(esc).join(' · ');
-    return `<li class="line${w.photo ? ' with-photo' : ''}"><button class="entry${ci.dark ? ' dark' : ''}" style="--c:${ci.bg}" data-tasting="${esc(t.id)}" data-id="${esc(w.id)}">
-      <span class="day">${Number(t.date.slice(8))}</span>
-      <span><b>${esc(w.name)} ${w.vintage ? `<span>${esc(w.vintage)}</span>` : ''}</b>
-        ${MOMENTS[t.moment] ? `<small>${MOMENTS[t.moment]}</small>` : ''}${text ? `<small>${text}</small>` : ''}</span>
-      ${t.rating ? `<span class="note">${esc(t.rating)} ★</span>` : hasDetails(t) ? '' : '<span class="todo">À noter</span>'}
-    </button>${thumb(w)}</li>`;
+  const list = [...months].map(([month, list]) => `<h2>${esc(month)}</h2><ul class="rows">${list.map(({ w, t }) => {
+    const text = [MOMENTS[t.moment], t.pairing, t.comment].filter(Boolean).map(esc).join(' · ');
+    return wineRow(w, t.rating ? `<span class="stars">${esc(t.rating)} ★</span>` : hasDetails(t) ? '' : '<span class="todo">À noter</span>',
+      text ? `<small class="said">${text}</small>` : '', `data-tasting="${esc(t.id)}" data-id="${esc(w.id)}"`, `<span class="day">${Number(t.date.slice(8))}</span>`);
   }).join('')}</ul>`).join('');
   els.journal.innerHTML = filters + (list || (entries.length
     ? '<p class="none">Aucune quille ne correspond à ces deux filtres. <button data-jclear>Tout afficher</button></p>'
@@ -908,7 +906,6 @@ els.stats.addEventListener('click', (e) => {
 // Un souhait est une fiche de vin comme une autre, avec `wish: true`, zéro quille et `seenAt` (où il a
 // été repéré). Il suit donc le même chemin que les vins : photo, sauvegarde en ligne, export.
 let wishColor = '';
-let wishOpen = null; // id du souhait déplié
 
 function renderWishButton() {
   const n = wishList().length;
@@ -922,49 +919,24 @@ function renderWishes() {
   const colors = COLORS.map((c) => c.value).filter((v) => all.some((w) => colorOf(w) === v));
   if (!colors.includes(wishColor)) wishColor = '';
   const list = all.filter((w) => !wishColor || colorOf(w) === wishColor);
-  els.title.innerHTML = 'Les quilles<br>à trouver';
+  els.title.textContent = 'À trouver';
   els.counts.innerHTML =
-    `<div><b>${list.length}</b><span>${list.length > 1 ? 'vins<br>repérés' : 'vin<br>repéré'}</span></div>` +
+    `<p><b>${list.length}</b> ${list.length > 1 ? 'vins repérés' : 'vin repéré'}</p>` +
     '<button type="button" data-wish-add>+ vin cool à trouver</button>';
   const scrolled = els.wishes.querySelector('.pills')?.scrollLeft || 0;
   els.wishes.innerHTML = (colors.length > 1 ? `<div class="pills" role="group" aria-label="Filtrer par couleur">${colors.map((v) =>
     `<button data-wc="${v}" aria-pressed="${v === wishColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>` : '') +
-    (list.length ? `<ul class="wines">${list.map(wishCard).join('')}</ul>`
+    (list.length ? `<ul class="rows">${list.map(wishRow).join('')}</ul>`
       : '<p class="none">Un vin vous a plu au restaurant ou chez un ami&nbsp;? Notez-le ici, avec une photo de l\'étiquette. Le jour où vous l\'achetez, il passe dans la cave en un geste.</p>');
   const pills = els.wishes.querySelector('.pills');
   if (pills) pills.scrollLeft = scrolled;
 }
 
-function wishCard(w) {
-  const ci = COLOR_INFO[colorOf(w)];
-  const x = wishOpen === w.id;
-  const sub = [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
-  const facts = [
-    ['Noté le', w.createdAt ? new Date(w.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : ''],
-    ['Région', w.region],
-    [w.grapes?.length > 1 ? 'Cépages' : 'Cépage', (w.grapes || []).join(', ')],
-    ['Notes', w.notes],
-  ].filter(([, v]) => v);
-  return `<li class="wine wish${ci.dark ? ' dark' : ''}${x ? ' x' : ''}" style="--c:${ci.bg}">
-    <div class="line${w.photo ? ' with-photo' : ''}"><button class="row" data-wish="${esc(w.id)}" aria-expanded="${x}">
-      <b>${esc(w.name)} ${w.vintage ? `<span class="y">${esc(w.vintage)}</span>` : ''}</b>
-      ${sub ? `<small>${sub}</small>` : ''}
-      ${w.seenAt ? `<small>Repéré : ${esc(w.seenAt)}</small>` : ''}
-      ${w.price != null ? `<span class="seen-price">${esc(w.price.toLocaleString('fr-FR'))} €</span>` : ''}
-    </button>${thumb(w)}</div>
-    <div class="more">
-      ${facts.length ? `<dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
-      <div class="acts">
-        <button data-buy="${esc(w.id)}">Je l'ai acheté</button>
-        <button class="alt" data-wish-edit="${esc(w.id)}">Modifier</button>
-      </div>
-    </div>
-  </li>`;
-}
+const wishRow = (w) => wineRow(w, w.price != null ? `<span class="seen-price">${esc(w.price.toLocaleString('fr-FR'))} €</span>` : '',
+  w.seenAt ? `<small class="said">Repéré ${esc(w.seenAt)}</small>` : '');
 
 $('#wish-btn').addEventListener('click', () => {
   wishColor = '';
-  wishOpen = null;
   goTo('souhaits');
   els.wishes.scrollTop = 0;
 });
@@ -973,14 +945,10 @@ els.wishes.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const d = b.dataset;
-  if (d.photo) return openPhoto(d.photo);
-  const w = wines.find((x) => x.id === (d.buy || d.wishEdit));
-  if (w) return openForm(w, d.buy ? 'buy' : 'wish');
+  if (d.w) return showWine(wines.find((x) => x.id === d.w));
   if (d.wc) wishColor = d.wc === wishColor ? '' : d.wc;
-  if (d.wish) wishOpen = d.wish === wishOpen ? null : d.wish;
   render();
-  const focus = d.wc ? `[data-wc="${d.wc}"]` : d.wish ? '.wine.x .row' : '';
-  if (focus) els.wishes.querySelector(focus)?.focus({ preventScroll: true });
+  if (d.wc) els.wishes.querySelector(`[data-wc="${d.wc}"]`)?.focus({ preventScroll: true });
 });
 
 /* ---------- Toast avec annulation ---------- */
@@ -1079,11 +1047,6 @@ async function preparePhoto(file) {
     URL.revokeObjectURL(url);
   }
 }
-
-// Miniature à toucher, posée sur la ligne du vin (un bouton ne peut pas en contenir un autre).
-const thumb = (w) => (w.photo
-  ? `<button class="thumb" data-photo="${esc(w.id)}" aria-label="Voir l'étiquette de ${esc(w.name)}"><img src="${esc(w.photo.thumb)}" alt=""></button>`
-  : '');
 
 /* Photo en grand : la miniature d'abord, puis la vraie photo dès qu'elle est là. */
 
@@ -1293,7 +1256,7 @@ els.form.addEventListener('submit', (e) => {
   }
   els.dialog.close();
   if (formMode === 'wish') {
-    if (!id) { view = 'souhaits'; open = ''; wishColor = ''; wishOpen = null; }
+    if (!id) { view = 'souhaits'; open = ''; wishColor = ''; }
   } else if (!id) { view = 'cave'; open = data.color || 'autre'; filter = 'all'; }
   update();
   if (undo) {
