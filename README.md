@@ -4,9 +4,10 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 
 ## Design « tuiles » (décembre 2026)
 
-- Accueil : titre « Une quille pour ce soir ? », deux encarts (quilles en cave, quilles à boire) et une tuile par couleur de vin.
-- Toucher une tuile l'ouvre : filtres (Toutes, À boire, À garder, Épuisés), liste des vins. Toucher un vin affiche sa fiche avec « J'en ai bu une », « + 1 quille » et « Modifier ».
-- Bouton « + Ajouter un rouge / un blanc… » dans chaque tuile, qui ouvre le formulaire avec la couleur déjà choisie.
+- Accueil : titre « Une quille pour ce soir ? », une ligne de résumé (quilles en cave, dont à boire) et une tuile par couleur de vin.
+- Toucher une tuile l'ouvre en plein écran : filtres (Toutes, À boire, À garder, Épuisés) et liste des vins sur fond clair, avec la garde en toutes lettres. Sans photo, la vignette est une bouteille à la couleur du vin.
+- Toucher un vin (ici ou dans les statistiques) ouvre sa fiche en plein écran : étiquette, quilles en cave, note moyenne, quilles déjà bues, barre de garde, détails et dégustations, avec « J'en ai bu une », « + 1 quille » et « Modifier ». En revenant, la liste reste où elle était.
+- Bouton « + Ajouter un rouge / un blanc… » en bas de chaque liste, qui ouvre le formulaire avec la couleur déjà choisie.
 - Polices : Rammetto One (titres), Inter Tight (texte). Mode clair uniquement pour l'instant.
 - La recherche plein texte et le mode sombre de la version précédente ne sont pas repris dans ce design.
 
@@ -25,7 +26,7 @@ Onglet « Stats », calculé à partir des vins et du carnet, sans donnée suppl
 - **Ce qui a été bu** : quilles ouvertes par mois sur 12 mois, moment de dégustation, vins les mieux notés (moyenne d'au moins 3 ★).
 - **Valeur** : total au prix d'achat et prix moyen des quilles en stock dont le prix est connu. C'est le seul endroit où la valeur de la cave est affichée.
 
-Toucher un vin ouvre sa fiche dans sa tuile.
+Toucher un vin ouvre sa fiche.
 
 ## Liste de souhaits
 

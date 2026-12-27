@@ -75,15 +75,6 @@ function drinkStatus(w) {
   return 'ready';
 }
 
-function drinkLabel(w) {
-  const s = drinkStatus(w);
-  const range = [w.drinkFrom || '…', w.drinkUntil || '…'].join('–');
-  if (s === 'ready') return { cls: 'ready', text: `À boire (${range})` };
-  if (s === 'wait') return { cls: 'wait', text: `À garder (${range})` };
-  if (s === 'past') return { cls: 'past', text: `Apogée dépassée (${range})` };
-  return null;
-}
-
 /* ---------- Utilitaires ---------- */
 
 const $ = (sel) => document.querySelector(sel);
@@ -109,19 +100,18 @@ const COLOR_INFO = {
   rose: { bg: '#EBA9A2', many: 'Rosés', a: 'un rosé', ask: 'un rosé', of: 'de rosé' },
   effervescent: { bg: '#F1E4C4', many: 'Effervescents', a: 'un effervescent', ask: 'des bulles', of: "d'effervescent" },
   liquoreux: { bg: '#D69A3C', many: 'Liquoreux', a: 'un liquoreux', ask: 'un liquoreux', of: 'de liquoreux' },
-  orange: { bg: '#C9693A', dark: true, many: 'Oranges', a: 'un orange', ask: 'un orange', of: "d'orange" },
-  autre: { bg: '#A39A92', dark: true, many: 'Autres', a: 'un vin', ask: 'autre chose', of: 'autres' },
+  orange: { bg: '#AE5226', dark: true, many: 'Oranges', a: 'un orange', ask: 'un orange', of: "d'orange" },
+  autre: { bg: '#6F665F', dark: true, many: 'Autres', a: 'un vin', ask: 'autre chose', of: 'autres' },
 };
 const MAIN_COLORS = ['rouge', 'blanc', 'rose', 'effervescent', 'liquoreux'];
 const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>';
-const STATUS = { ready: 'À boire', wait: 'À garder', past: 'Apogée dépassée', unknown: 'Garde non renseignée' };
 const quilles = (n) => (n > 1 ? 'quilles' : 'quille');
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
 let view = 'cave';    // cave | carnet | stats | souhaits
 let open = '';        // couleur de la tuile ouverte ('' = accueil)
 let filter = 'all';   // all | ready | wait | empty
-let expanded = null;  // id du vin déplié
+let shownWine = null; // id du vin dont la fiche est ouverte
 
 const els = {
   stack: $('#stack'),
@@ -129,6 +119,8 @@ const els = {
   stats: $('#stats'),
   wishes: $('#wishes'),
   counts: $('#counts'),
+  page: $('#page'),
+  fiche: $('#fiche'),
   title: $('#title'),
   dialog: $('#dialog'),
   form: $('#form'),
@@ -174,85 +166,227 @@ function render() {
     if (v === view) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   }
-  if (view === 'carnet') return renderJournal();
-  if (view === 'stats') return renderStats();
-  if (view === 'souhaits') return renderWishes();
-  const all = inStock(cellar());
-  const info = COLOR_INFO[open];
-  els.title.innerHTML = info ? `Ce soir,<br>${esc(info.ask)}&nbsp;?` : 'Une quille<br>pour ce soir&nbsp;?';
-  const scope = info ? inStock(ofColor(open)) : all;
-  const nb = sum(scope);
-  const nr = readyCount(scope);
-  els.counts.innerHTML =
-    `<div><b>${nb}</b><span>${quilles(nb)}<br>${info ? esc(info.of) : 'en cave'}</span></div>` +
-    `<div><b>${nr}</b><span>${quilles(nr)}<br>à boire</span></div>`;
+  document.querySelector('.app').dataset.view = view;
+  if (view === 'carnet') renderJournal();
+  else if (view === 'stats') renderStats();
+  else if (view === 'souhaits') renderWishes();
+  else renderHome();
+  renderPage();
+  renderFiche();
+  // Ce qui est recouvert ne doit plus être atteignable au clavier.
+  const covered = Boolean(open || shownWine);
+  for (const el of [document.querySelector('header'), els.counts, els.stack, els.journal, els.stats, els.wishes]) el.inert = covered;
+  els.page.inert = document.querySelector('.tabbar').inert = Boolean(shownWine);
+}
 
-  els.stack.className = 'stack' + (open ? ' open' : '');
+function renderHome() {
+  const all = inStock(cellar());
+  els.title.innerHTML = 'Une quille<br>pour ce soir&nbsp;?';
+  const nb = sum(all);
+  const nr = readyCount(all);
+  els.counts.innerHTML = `<p><b>${nb}</b> ${quilles(nb)} en cave, dont <b class="go">${nr}</b> à boire</p>`;
   els.stack.innerHTML = shownColors().map((v, i) => {
     const ci = COLOR_INFO[v];
     const ws = ofColor(v);
     const n = sum(inStock(ws));
-    const on = v === open;
-    return `<section class="tile${ci.dark ? ' dark' : ''}${on ? ' on' : ''}" style="--c:${ci.bg};z-index:${i + 1}">
-      <button class="head" data-open="${v}" aria-expanded="${on}" ${open && !on ? 'tabindex="-1"' : ''}>
+    return `<section class="tile${ci.dark ? ' dark' : ''}" style="--c:${ci.bg};z-index:${i + 1}">
+      <button class="head" data-open="${v}">
         <span class="t"><span class="h">${ci.many}</span><small>${n ? `${plural(n, 'quille', 'quilles')} · ${readyCount(ws)} à boire` : 'Aucune quille'}</small></span>
         <span class="arrow">${ARROW}</span>
       </button>
-      <div class="body">${on ? detail(v, ws) : ''}</div>
     </section>`;
   }).join('');
 }
 
 const ORDER = { ready: 0, past: 0, wait: 1, unknown: 2 };
 
-function detail(v, ws) {
-  const ci = COLOR_INFO[v];
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+
+// Vignette d'un vin : la photo de l'étiquette, sinon une bouteille à la couleur du vin.
+const bottle = (v) => `<svg viewBox="0 0 24 64" aria-hidden="true"><path d="M9 2h6v17c0 4 5 6 5 13v26a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V32c0-7 5-9 5-13z" fill="${COLOR_INFO[v].bg}" stroke="rgba(43,37,35,.35)"/><path d="M4 37h16v14H4z" fill="#FFFCF7" stroke="rgba(43,37,35,.2)"/><path d="M8.5 2h7v7h-7z" fill="rgba(43,37,35,.45)"/></svg>`;
+const picture = (w) => `<span class="pic" style="--c:${COLOR_INFO[colorOf(w)].bg}">${w.photo ? `<img src="${esc(w.photo.thumb)}" alt="">` : bottle(colorOf(w))}</span>`;
+
+// La garde en toutes lettres : { cls, text }.
+function guard(w) {
+  const s = drinkStatus(w);
+  if (s === 'ready') return { cls: `is-${s}`, text: w.drinkUntil ? (w.drinkUntil === thisYear() ? 'À boire cette année' : `À boire jusqu'en ${w.drinkUntil}`) : 'À boire' };
+  if (s === 'wait') return { cls: `is-${s}`, text: `À garder jusqu'en ${w.drinkFrom}` };
+  if (s === 'past') return { cls: `is-${s}`, text: `Apogée dépassée depuis ${w.drinkUntil}` };
+  return { cls: `is-${s}`, text: 'Garde non renseignée' };
+}
+const wineSub = (w) => [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
+
+// Une ligne de vin : vignette, nom, domaine, garde et nombre de quilles.
+function wineRow(w) {
+  const g = guard(w);
+  const sub = wineSub(w);
+  return `<li><button class="wine-row" data-w="${esc(w.id)}">${picture(w)}
+    <span class="txt"><b>${esc(w.name)}${w.vintage ? ` <span>${esc(w.vintage)}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}<small class="guard ${g.cls}">${g.text}</small></span><span class="qty">${w.quantity || 0}</span></button></li>`;
+}
+
+/* Une couleur, en plein écran */
+
+function renderPage() {
+  els.page.hidden = !open;
+  if (!open) return;
+  const ci = COLOR_INFO[open];
+  const ws = ofColor(open);
   const stock = inStock(ws);
+  const n = sum(stock);
   const hasEmpty = ws.some((w) => !(w.quantity > 0));
   if (filter === 'empty' && !hasEmpty) filter = 'all';
   const list = (filter === 'empty' ? ws.filter((w) => !(w.quantity > 0)) : stock.filter((w) => filter === 'all' || drinkStatus(w) === filter))
     .sort((a, b) => ORDER[drinkStatus(a)] - ORDER[drinkStatus(b)] || (a.drinkUntil || 9999) - (b.drinkUntil || 9999) || (a.name || '').localeCompare(b.name || '', 'fr'));
   const cols = shownColors();
-  const next = cols[(cols.indexOf(v) + 1) % cols.length];
+  const next = cols[(cols.indexOf(open) + 1) % cols.length];
   const f = (k, l) => `<button data-f="${k}" aria-pressed="${filter === k}">${l}</button>`;
-  return `<div class="seg" role="group" aria-label="Filtrer">${f('all', 'Toutes')}${f('ready', 'À boire')}${f('wait', 'À garder')}${hasEmpty ? f('empty', 'Épuisés') : ''}</div>
-    <ul class="wines">${list.map((w) => {
-      const s = drinkStatus(w);
-      const x = expanded === w.id;
-      const q = w.quantity || 0;
-      const sub = [w.producer, w.appellation].filter(Boolean).map(esc).join(' · ');
-      return `<li class="wine${x ? ' x' : ''}${q ? '' : ' out'}">
-        <div class="line${w.photo ? ' with-photo' : ''}"><button class="row" data-w="${esc(w.id)}" aria-expanded="${x}">
-          <b>${esc(w.name)} ${w.vintage ? `<span class="y">${esc(w.vintage)}</span>` : ''}</b>
-          <small><i class="dot ${s}"></i>${sub || '&nbsp;'}</small>
-          <span class="qty">${q}<i>${quilles(q)}</i></span>
-        </button>${thumb(w)}</div>
-        <div class="more">
-          <dl>
-            <dt>Garde</dt><dd>${STATUS[s]}${w.drinkFrom || w.drinkUntil ? ` (${w.drinkFrom || '…'}–${w.drinkUntil || '…'})` : ''}</dd>
-            ${w.seenAt ? `<dt>Repéré</dt><dd>${esc(w.seenAt)}</dd>` : ''}
-            ${w.region ? `<dt>Région</dt><dd>${esc(w.region)}</dd>` : ''}
-            ${w.grapes?.length ? `<dt>${w.grapes.length > 1 ? 'Cépages' : 'Cépage'}</dt><dd>${w.grapes.map(esc).join(', ')}</dd>` : ''}
-            ${w.price != null ? `<dt>Prix</dt><dd>${esc(w.price.toLocaleString('fr-FR'))} € la quille</dd>` : ''}
-            ${w.notes ? `<dt>Notes</dt><dd>${esc(w.notes)}</dd>` : ''}
-          </dl>
-          ${pastTastings(w)}
-          <div class="acts">
-            <button data-act="dec" data-id="${esc(w.id)}" ${q ? '' : 'disabled'}>J'en ai bu une</button>
-            <button class="alt" data-act="inc" data-id="${esc(w.id)}">+ 1 quille</button>
-            <button class="alt" data-act="edit" data-id="${esc(w.id)}">Modifier</button>
-          </div>
-        </div>
-      </li>`;
-    }).join('') || `<li class="empty">${stock.length ? 'Aucun vin dans ce filtre.' : 'Pas encore de quille ici.'}</li>`}</ul>
-    <div class="nav"><button data-add>+ Ajouter ${esc(ci.a)}</button>${next !== v ? `<button class="next" data-next="${next}">${COLOR_INFO[next].many} →</button>` : ''}</div>`;
+  els.page.className = 'page' + (ci.dark ? ' dark' : '');
+  els.page.style.setProperty('--c', ci.bg);
+  const scrolled = els.page.querySelector('.scroller')?.scrollTop || 0;
+  els.page.innerHTML = `<div class="page-top">
+      <button class="round" data-back aria-label="Retour à l'accueil">${BACK}</button>
+      <h2>${ci.many}</h2>
+      <p>${n ? `${plural(n, 'quille', 'quilles')}<br>${readyCount(ws)} à boire` : ''}</p>
+      <div class="seg" role="group" aria-label="Filtrer">${f('all', 'Toutes')}${f('ready', 'À boire')}${f('wait', 'À garder')}${hasEmpty ? f('empty', 'Épuisés') : ''}</div>
+    </div>
+    <div class="scroller">
+      ${list.length ? `<ul class="rows">${list.map(wineRow).join('')}</ul>` : `<p class="empty">${stock.length ? 'Aucun vin dans ce filtre.' : 'Pas encore de quille ici.'}</p>`}
+      <div class="nav"><button data-add>+ Ajouter ${esc(ci.a)}</button>${next !== open ? `<button data-next="${next}">${COLOR_INFO[next].many} →</button>` : ''}</div>
+    </div>`;
+  els.page.querySelector('.scroller').scrollTop = scrolled;
 }
 
-function go(v) {
-  view = 'cave';
-  open = v === open ? '' : v;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+
+// La tuile touchée s'agrandit jusqu'à remplir l'écran (et l'inverse en revenant).
+function tileClip(v) {
+  const tile = els.stack.querySelector(`[data-open="${v}"]`)?.closest('.tile');
+  if (!tile || view !== 'cave' || calm()) return null;
+  const t = tile.getBoundingClientRect();
+  const a = document.querySelector('.app').getBoundingClientRect();
+  return `inset(${t.top - a.top}px ${a.right - t.right}px ${Math.max(0, a.bottom - t.bottom)}px ${t.left - a.left}px round 30px)`;
+}
+function openPage(v) {
+  open = v;
   filter = 'all';
-  expanded = null;
+  render();
+  els.page.querySelector('.scroller').scrollTop = 0;
+  const from = tileClip(v);
+  if (from) els.page.animate([{ clipPath: from }, { clipPath: 'inset(0 0 0 0 round 0px)' }], { duration: 380, easing: EASE });
+}
+function closePage() {
+  const v = open;
+  const to = tileClip(v);
+  open = '';
+  render();
+  els.stack.querySelector(`[data-open="${v}"]`)?.focus({ preventScroll: true });
+  if (!to) return;
+  els.page.hidden = false;
+  els.page.animate([{ clipPath: 'inset(0 0 0 0 round 0px)' }, { clipPath: to }], { duration: 280, easing: EASE })
+    .finished.catch(() => {}).then(() => { els.page.hidden = !open; });
+}
+
+/* Fiche d'un vin, en plein écran : la photo, trois repères, la garde, puis le reste. */
+
+// Barre de garde : trop jeune, à point, trop vieux, avec un repère sur l'année en cours.
+function guardBar(w) {
+  const { drinkFrom: a, drinkUntil: b } = w;
+  if (!a || !b) return '';
+  const now = thisYear();
+  const margin = Math.max(2, Math.round((b - a) * 0.4));
+  const lo = Math.min(a - margin, now - 1);
+  const hi = Math.max(b + 1 + margin, now + 2);
+  const at = (y) => ((y - lo) / (hi - lo)) * 100;
+  const s = drinkStatus(w);
+  return `<div class="gbar" role="img" aria-label="${esc(guard(w).text)}">
+    <div class="track"><i style="left:${at(a)}%;right:${100 - at(b + 1)}%"></i><b class="is-${s}" style="left:${at(now + 0.5)}%"></b></div>
+    <div class="years"><span style="left:${at(a)}%">${a}</span><span style="left:${at(b + 1)}%">${b}</span></div>
+  </div>`;
+}
+
+function renderFiche() {
+  const w = wines.find((x) => x.id === shownWine);
+  if (!w) shownWine = null;
+  els.fiche.hidden = !w;
+  if (!w) return;
+  const ci = COLOR_INFO[colorOf(w)];
+  const q = w.quantity || 0;
+  const id = esc(w.id);
+  const rated = tastingsOf(w).filter((t) => t.rating);
+  const mean = rated.reduce((s, t) => s + t.rating, 0) / rated.length;
+  const g = guard(w);
+  const sub = wineSub(w);
+  const facts = [
+    ['Région', w.region],
+    [w.grapes?.length > 1 ? 'Cépages' : 'Cépage', (w.grapes || []).join(', ')],
+    ['Couleur', colorLabel(w.color)],
+    ['Prix', w.price != null ? `${w.price.toLocaleString('fr-FR')} € la quille` : ''],
+    ['Repéré', w.seenAt],
+    ['Notes', w.notes],
+  ].filter(([, v]) => v);
+  const scrolled = els.fiche.dataset.id === w.id ? els.fiche.querySelector('.scroller')?.scrollTop || 0 : 0;
+  els.fiche.dataset.id = w.id;
+  els.fiche.className = 'fiche' + (ci.dark ? ' dark' : '');
+  els.fiche.style.setProperty('--c', ci.bg);
+  els.fiche.innerHTML = `<div class="fiche-bar">
+      <button class="round" data-close aria-label="Fermer la fiche">${BACK}</button>
+      <button class="pill" data-act="edit">Modifier</button>
+    </div>
+    <div class="scroller">
+      <div class="hero">${w.photo ? `<button data-photo="${id}" aria-label="Voir l'étiquette en grand"><img src="${esc(w.photo.thumb)}" alt=""></button>` : bottle(colorOf(w))}</div>
+      <div class="sheet-body">
+        <h2>${esc(w.name)}</h2>
+        <p class="sub">${[sub, w.vintage ? esc(w.vintage) : ''].filter(Boolean).join(' · ')}</p>
+        <dl class="trio">
+          <div><dt>En cave</dt><dd>${q}</dd></div>
+          <div><dt>Ma note</dt><dd>${rated.length ? `${mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ★` : '–'}</dd></div>
+          <div><dt>Déjà bues</dt><dd>${tastingsOf(w).length}</dd></div>
+        </dl>
+        <section class="keep"><p class="guard ${g.cls}">${g.text}</p>${guardBar(w)}</section>
+        ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+        ${pastTastings(w)}
+      </div>
+    </div>
+    <div class="fiche-acts"><button class="main" data-act="dec" ${q ? '' : 'disabled'}>J'en ai bu une</button><button data-act="inc">+ 1 quille</button></div>`;
+  els.fiche.querySelector('.scroller').scrollTop = scrolled;
+  if (w.photo) sharpen(w.photo.id);
+}
+
+// La miniature d'abord, puis la grande photo si elle est dans le téléphone.
+let heroUrl = '';
+let heroId = '';
+async function sharpen(id) {
+  if (heroId !== id) {
+    const photo = await localPhoto(id);
+    if (!photo) return;
+    if (heroUrl) URL.revokeObjectURL(heroUrl);
+    heroUrl = URL.createObjectURL(new Blob([photo.bytes], { type: 'image/jpeg' }));
+    heroId = id;
+  }
+  const w = wines.find((x) => x.id === shownWine);
+  const img = els.fiche.querySelector('.hero img');
+  if (img && w?.photo?.id === id) img.src = heroUrl;
+}
+
+function showWine(w) {
+  if (!w) return;
+  shownWine = w.id;
+  render();
+  els.fiche.querySelector('[data-close]').focus({ preventScroll: true, focusVisible: false });
+  if (!calm()) els.fiche.animate([{ transform: 'translateY(40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: EASE });
+}
+function closeWine() {
+  const id = shownWine;
+  shownWine = null;
+  render();
+  document.querySelector(`[data-w="${CSS.escape(id)}"]`)?.focus({ preventScroll: true, focusVisible: false });
+}
+
+function goTo(v) {
+  view = v;
+  open = '';
+  shownWine = null;
   render();
 }
 
@@ -263,23 +397,34 @@ function update() {
 }
 
 els.stack.addEventListener('click', (e) => {
-  const t = e.target.closest('button');
-  if (!t) return;
-  const d = t.dataset;
-  if (d.open) return go(d.open);
-  if (d.next) { open = d.next; filter = 'all'; expanded = null; return render(); }
+  const b = e.target.closest('[data-open]');
+  if (b) openPage(b.dataset.open);
+});
+els.page.addEventListener('click', (e) => {
+  const d = e.target.closest('button')?.dataset;
+  if (!d) return;
+  if ('back' in d) return closePage();
   if ('add' in d) return openForm(null);
-  if (d.f) { filter = d.f; return render(); }
-  if (d.w) { expanded = expanded === d.w ? null : d.w; return render(); }
+  if (d.w) return showWine(wines.find((x) => x.id === d.w));
+  if (d.next) { open = d.next; filter = 'all'; }
+  else if (d.f) filter = d.f;
+  render();
+  els.page.querySelector('.scroller').scrollTop = 0;
+});
+els.fiche.addEventListener('click', (e) => {
+  const d = e.target.closest('button')?.dataset;
+  const w = wines.find((x) => x.id === shownWine);
+  if (!d || !w) return;
+  if ('close' in d) return closeWine();
   if (d.photo) return openPhoto(d.photo);
   if (d.tasting) return openTasting(d.id, d.tasting);
-  const w = wines.find((x) => x.id === d.id);
-  if (!w) return;
   if (d.act === 'edit') return openForm(w);
   if (d.act === 'inc') {
+    const undo = snapshot();
     w.quantity = (w.quantity || 0) + 1;
     w.updatedAt = new Date().toISOString();
     update();
+    toast(`${plural(w.quantity, 'quille', 'quilles')} en cave`, undo);
   } else if (d.act === 'dec' && w.quantity > 0) {
     // La quille est notée tout de suite ; la fiche de dégustation ne fait que compléter.
     const tasting = { id: newId(), date: today() };
@@ -291,7 +436,7 @@ els.stack.addEventListener('click', (e) => {
   }
 });
 
-$('#home-btn').addEventListener('click', () => go(''));
+$('#home-btn').addEventListener('click', () => (open && !shownWine ? closePage() : goTo('cave')));
 
 // Bouton + : deux petites options d'abord (cave ou souhaits), puis le formulaire.
 function toggleAddMenu(show) {
@@ -315,7 +460,7 @@ $('#add-menu').addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (addMenuOpen()) { toggleAddMenu(false); $('#add-btn').focus(); } else if (open) go('');
+  if (addMenuOpen()) { toggleAddMenu(false); $('#add-btn').focus(); } else if (shownWine) closeWine(); else if (open) closePage();
 });
 
 /* ---------- Carnet : quilles ouvertes et dégustations ---------- */
@@ -407,7 +552,7 @@ function renderJournal() {
   els.journal.querySelectorAll('.pills').forEach((p, i) => { p.scrollLeft = scrolled[i] || 0; });
 }
 
-$('#journal-btn').addEventListener('click', () => { view = 'carnet'; render(); els.journal.scrollTop = 0; });
+$('#journal-btn').addEventListener('click', () => { goTo('carnet'); els.journal.scrollTop = 0; });
 els.journal.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -734,23 +879,10 @@ function renderStats() {
   if (pills) pills.scrollLeft = scrolled;
 }
 
-// Depuis les statistiques, toucher un vin ouvre sa fiche dans sa tuile.
-function showWine(w) {
-  view = 'cave';
-  open = colorOf(w);
-  filter = w.quantity > 0 ? 'all' : 'empty';
-  expanded = w.id;
-  render();
-  const row = els.stack.querySelector('.wine.x .row');
-  row?.scrollIntoView({ block: 'nearest' });
-  row?.focus({ preventScroll: true });
-}
-
 $('#stats-btn').addEventListener('click', () => {
-  view = 'stats';
   statsYear = null;
   statsAll = statsYearAll = false;
-  render();
+  goTo('stats');
   els.stats.scrollTop = 0;
 });
 els.stats.addEventListener('click', (e) => {
@@ -831,10 +963,9 @@ function wishCard(w) {
 }
 
 $('#wish-btn').addEventListener('click', () => {
-  view = 'souhaits';
   wishColor = '';
   wishOpen = null;
-  render();
+  goTo('souhaits');
   els.wishes.scrollTop = 0;
 });
 els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish'); });
@@ -1162,7 +1293,7 @@ els.form.addEventListener('submit', (e) => {
   }
   els.dialog.close();
   if (formMode === 'wish') {
-    if (!id) { view = 'souhaits'; wishColor = ''; wishOpen = null; }
+    if (!id) { view = 'souhaits'; open = ''; wishColor = ''; wishOpen = null; }
   } else if (!id) { view = 'cave'; open = data.color || 'autre'; filter = 'all'; }
   update();
   if (undo) {
