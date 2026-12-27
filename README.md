@@ -14,7 +14,7 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 ## Carnet de dégustation
 
 - « J'en ai bu une » retire une quille du stock, la note dans le carnet à la date du jour, puis ouvre une fiche facultative : note sur 5, moment (trop jeune, à point, trop vieux), accord ou convives, commentaire, date.
-- Onglet « Carnet » : toutes les quilles ouvertes, mois par mois. Les dégustations d'un vin sont aussi dans sa fiche. Deux rangées de filtres combinables : couleur, et critère (4 ★ et plus, à noter, trop jeune, à point, trop vieux) ; les compteurs suivent. Toucher une dégustation permet de la compléter ou de remettre la quille en cave.
+- Onglet « Carnet » : toutes les quilles ouvertes, mois par mois. Les dégustations d'un vin sont aussi dans sa fiche. Même ligne de vin que dans la cave, sur fond clair. Une rangée de filtres combinables : critère (4 ★ et plus, à noter, trop jeune, à point, trop vieux) et couleur ; les compteurs suivent. Toucher une dégustation permet de la compléter ou de remettre la quille en cave.
 - Données : champ `tastings` de chaque vin (`{ id, date, rating, moment, pairing, comment }`), donc dans la même ligne Supabase, sans changement de la base. Supprimer un vin supprime ses dégustations.
 
 ## Statistiques
@@ -31,6 +31,7 @@ Toucher un vin ouvre sa fiche.
 ## Liste de souhaits
 
 - Bouton cœur « Souhaits » en haut à droite : les vins repérés mais pas encore achetés, filtrables par couleur. « + vin cool à trouver » ouvre le formulaire pour un souhait ; le bouton + de la barre du bas affiche d'abord deux options, « Dans ma cave » et « Dans mes souhaits ».
+- Toucher un souhait ouvre sa fiche en plein écran, avec « Je l'ai acheté » et « Modifier ».
 - « Je l'ai acheté » demande millésime, quantité, prix payé et garde, puis fait passer le vin dans la cave (avec « Annuler »). Le prix vu est rappelé mais pas repris, pour ne pas fausser le budget.
 - Un souhait ne compte ni dans la cave ni dans les statistiques.
 - Données : un souhait est un vin avec `wish: true`, `quantity: 0` et `seenAt` (où il a été repéré). Photo, sauvegarde en ligne et export marchent donc comme pour les autres vins, sans changement de la base.
