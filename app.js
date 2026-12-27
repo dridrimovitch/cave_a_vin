@@ -109,7 +109,7 @@ const quilles = (n) => (n > 1 ? 'quilles' : 'quille');
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
 let view = 'cave';    // cave | carnet | stats | souhaits
-let open = '';        // couleur de la tuile ouverte ('' = accueil)
+let open = '';        // page ouverte par-dessus l'accueil : une couleur, 'boire', 'recherche' ('' = accueil)
 let filter = 'all';   // all | ready | wait | empty
 let shownWine = null; // id du vin dont la fiche est ouverte
 
@@ -127,6 +127,7 @@ const els = {
 };
 for (const c of COLORS) els.form.elements.color.add(new Option(c.label, c.value));
 
+const openColor = () => (COLOR_INFO[open] ? open : '');
 const colorOf = (w) => (COLOR_INFO[w.color] ? w.color : 'autre');
 // Un souhait est un vin repéré mais pas encore acheté (`wish: true`) : il n'est jamais compté dans la cave.
 const cellar = () => wines.filter((w) => !w.wish);
@@ -184,7 +185,10 @@ function renderHome() {
   els.title.innerHTML = 'Une quille<br>pour ce soir&nbsp;?';
   const nb = sum(all);
   const nr = readyCount(all);
-  els.counts.innerHTML = `<p><b>${nb}</b> ${quilles(nb)} en cave, dont <b class="go">${nr}</b> à boire</p>`;
+  const some = all.some((w) => ['ready', 'past'].includes(drinkStatus(w)));
+  els.counts.innerHTML = `<p><b>${nb}</b> ${quilles(nb)} <span>en cave</span>${some ? '' : `, dont <b class="go">${nr}</b> à boire`}</p>` +
+    (some ? `<button type="button" class="to-drink" data-open="boire"><span><b class="go">${nr}</b> à boire ${CHEVRON}</span></button>` : '') +
+    (cellar().length ? `<button type="button" class="to-search" data-open="recherche" aria-label="Chercher un vin">${LOUPE}</button>` : '');
   els.stack.innerHTML = shownColors().map((v, i) => {
     const ci = COLOR_INFO[v];
     const ws = ofColor(v);
@@ -200,6 +204,8 @@ function renderHome() {
 
 const ORDER = { ready: 0, past: 0, wait: 1, unknown: 2 };
 
+const CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+const LOUPE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 
 // Vignette d'un vin : la photo de l'étiquette, sinon une bouteille à la couleur du vin.
@@ -229,11 +235,15 @@ function wineRow(w, right, extra = '', attrs = `data-w="${esc(w.id)}"`, before =
     <span class="txt"><b>${esc(w.name)}${w.vintage ? ` <span>${esc(w.vintage)}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}${extra}</span>${right}</button></li>`;
 }
 
-/* Une couleur, en plein écran */
+/* Page en plein écran : une couleur, les vins à boire ou la recherche */
 
 function renderPage() {
   els.page.hidden = !open;
+  if (open !== 'recherche') delete els.page.dataset.search;
   if (!open) return;
+  els.page.setAttribute('aria-label', open === 'boire' ? 'Vins à boire' : open === 'recherche' ? 'Recherche' : 'Vins de cette couleur');
+  if (open === 'boire') return renderDrink();
+  if (open === 'recherche') return renderSearch();
   const ci = COLOR_INFO[open];
   const ws = ofColor(open);
   const stock = inStock(ws);
@@ -264,6 +274,119 @@ function renderPage() {
   els.page.querySelector('.scroller').scrollTop = scrolled;
 }
 
+// Du plus pressé au moins pressé, puis par nom.
+const byUrgency = (a, b) => (a.drinkUntil || 9999) - (b.drinkUntil || 9999) || byName(a, b);
+const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'fr') || (a.vintage || 0) - (b.vintage || 0);
+const group = (title, ws, row, note = '') => (ws.length ? `<h3>${title}${note ? ` <span>${note}</span>` : ''}</h3><ul class="rows">${ws.map(row).join('')}</ul>` : '');
+
+/* À boire : toutes les couleurs réunies, le plus pressé d'abord */
+
+let drinkColor = '';
+const plainPage = () => { els.page.className = 'page plain'; els.page.style.setProperty('--c', '#EBE1D3'); };
+
+// Les titres de la liste disent déjà « à boire » ou « dépassée » : la ligne ne garde que la date.
+function shortGuard(w) {
+  const text = !w.drinkUntil ? '' : drinkStatus(w) === 'past' ? `depuis ${w.drinkUntil}` : w.drinkUntil === thisYear() ? 'cette année' : `jusqu'en ${w.drinkUntil}`;
+  return text && `<span class="guard ${guard(w).cls}">${text}</span>`;
+}
+
+function renderDrink() {
+  const all = inStock(cellar()).filter((w) => ['ready', 'past'].includes(drinkStatus(w)));
+  const colors = COLORS.map((c) => c.value).filter((v) => all.some((w) => colorOf(w) === v));
+  if (!colors.includes(drinkColor)) drinkColor = '';
+  const list = all.filter((w) => !drinkColor || colorOf(w) === drinkColor).sort(byUrgency);
+  const ready = list.filter((w) => drinkStatus(w) === 'ready');
+  const soon = (w) => w.drinkUntil && w.drinkUntil <= thisYear() + 1;
+  const n = sum(ready);
+  const unknown = inStock(cellar()).filter((w) => drinkStatus(w) === 'unknown').length;
+  const row = (w) => wineRow(w, `<span class="qty">${w.quantity}</span>`, colorTag(w, shortGuard(w)));
+  const top = els.page.querySelector('.scroller')?.scrollTop || 0;
+  const left = els.page.querySelector('.pills')?.scrollLeft || 0;
+  plainPage();
+  els.page.innerHTML = `<div class="page-top">
+      <button class="round" data-back aria-label="Retour à l'accueil">${BACK}</button>
+      <h2>À boire</h2>
+      <p>${plural(n, 'quille', 'quilles')}</p>
+      ${colors.length > 1 ? `<div class="pills" role="group" aria-label="Filtrer par couleur">${colors.map((v) =>
+        `<button data-dc="${v}" aria-pressed="${v === drinkColor}"><i style="background:${COLOR_INFO[v].bg}"></i>${COLOR_INFO[v].many}</button>`).join('')}</div>` : ''}
+    </div>
+    <div class="scroller">
+      ${group('À ouvrir vite', ready.filter(soon), row, `d'ici fin ${thisYear() + 1}`)}
+      ${group('Rien ne presse', ready.filter((w) => !soon(w)), row)}
+      ${group('Apogée dépassée', list.filter((w) => drinkStatus(w) === 'past'), row, 'à goûter sans attendre')}
+      ${list.length ? '' : '<p class="empty">Aucune quille à boire pour le moment.</p>'}
+      ${unknown ? `<p class="aside">${unknown > 1 ? `${unknown} vins n'ont pas de période de garde : ils ne sont pas dans cette liste.` : "1 vin n'a pas de période de garde : il n'est pas dans cette liste."}</p>` : ''}
+    </div>`;
+  els.page.querySelector('.scroller').scrollTop = top;
+  const pills = els.page.querySelector('.pills');
+  if (pills) pills.scrollLeft = left;
+}
+
+/* Recherche : dans la cave, les vins épuisés et les souhaits */
+
+let query = '';
+
+// Ce qu'on voit déjà sur la ligne d'un vin, puis ce qui est seulement dans sa fiche.
+// Apostrophes (droites ou courbes) et tirets comptent comme des espaces.
+const plainText = (s) => norm(s).replace(/œ/g, 'oe').replace(/[^\p{L}\p{N}]/gu, ' ');
+const seenText = (w) => plainText([w.name, w.vintage, w.producer, w.appellation, colorLabel(w.color)].filter(Boolean).join(' '));
+const HIDDEN_FIELDS = [['Région', (w) => w.region], ['Cépage', (w) => (w.grapes || []).join(', ')], ['Repéré', (w) => w.seenAt], ['Notes', (w) => w.notes]];
+
+// Tous les mots tapés doivent s'y trouver. Renvoie null, ou { why } : l'endroit où, s'il ne se voit pas sur la ligne.
+function match(w, words) {
+  const seen = seenText(w);
+  let why = '';
+  for (const word of words) {
+    if (seen.includes(word)) continue;
+    const field = HIDDEN_FIELDS.find(([, get]) => plainText(get(w)).includes(word));
+    if (!field) return null;
+    why ||= `${field[0]} : ${excerpt(field[1](w), word)}`;
+  }
+  return { why };
+}
+// Une note peut être longue : on montre le passage trouvé.
+function excerpt(text, word) {
+  const at = plainText(text).indexOf(word);
+  return at > 24 ? `…${text.slice(text.lastIndexOf(' ', at - 8) + 1)}` : text;
+}
+
+// Le champ reste en place pendant la frappe (sinon le clavier se fermerait) : seuls les résultats changent.
+function renderSearch() {
+  if (!('search' in els.page.dataset)) {
+    els.page.dataset.search = '';
+    plainPage();
+    els.page.innerHTML = `<div class="page-top search-top">
+        <button class="round" data-back aria-label="Retour à l'accueil">${BACK}</button>
+        <div class="search-box">${LOUPE}<input id="search-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Chercher un vin" placeholder="Nom, domaine, cépage…"></div>
+      </div>
+      <div class="scroller"><p class="sr" role="status"></p><div id="found"></div></div>`;
+    $('#search-input').value = query;
+  }
+  const words = plainText(query).split(/\s+/).filter(Boolean);
+  const hits = wines.map((w) => ({ w, m: match(w, words) })).filter(({ w, m }) => m && (words.length || (!w.wish && w.quantity > 0)))
+    .sort((a, b) => byName(a.w, b.w));
+  const row = ({ w, m }) => {
+    const g = guard(w);
+    const text = m.why ? esc(m.why) : w.wish ? (w.seenAt ? `Repéré ${esc(w.seenAt)}` : '') : `<span class="guard ${g.cls}">${g.text.replace(/ depuis.*/, '')}</span>`;
+    return wineRow(w, w.wish ? '' : `<span class="qty">${w.quantity || 0}</span>`, colorTag(w, text));
+  };
+  const pick = (test) => hits.filter(({ w }) => test(w));
+  $('#found').innerHTML = group(words.length ? 'En cave' : 'Toute la cave, de A à Z', pick((w) => !w.wish && w.quantity > 0), row) +
+    group('Épuisés', pick((w) => !w.wish && !(w.quantity > 0)), row) +
+    group('Dans les souhaits', pick((w) => w.wish), row) +
+    (hits.length ? '' : `<p class="empty">${words.length ? `Aucun vin ne correspond à « ${esc(query.trim())} ».` : 'Aucune quille en cave.'}</p>`);
+  els.page.querySelector('[role=status]').textContent = words.length ? plural(hits.length, 'vin trouvé', 'vins trouvés') : '';
+}
+els.page.addEventListener('input', (e) => {
+  if (e.target.id !== 'search-input') return;
+  query = e.target.value;
+  renderSearch();
+  els.page.querySelector('.scroller').scrollTop = 0;
+});
+// « Rechercher » sur le clavier, ou faire défiler les résultats : le clavier se range.
+els.page.addEventListener('keydown', (e) => { if (e.target.id === 'search-input' && e.key === 'Enter') e.target.blur(); });
+els.page.addEventListener('touchmove', () => { if (document.activeElement?.id === 'search-input') document.activeElement.blur(); }, { passive: true });
+
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
@@ -278,8 +401,12 @@ function tileClip(v) {
 function openPage(v) {
   open = v;
   filter = 'all';
+  drinkColor = query = '';
   render();
   els.page.querySelector('.scroller').scrollTop = 0;
+  if (v === 'recherche') $('#search-input').focus({ preventScroll: true }); // dans le même geste, pour que l'iPhone ouvre le clavier
+  else if (v === 'boire') els.page.querySelector('[data-back]').focus({ preventScroll: true, focusVisible: false });
+  if (!COLOR_INFO[v] && !calm()) els.page.animate([{ transform: 'translateY(40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: EASE });
   const from = tileClip(v);
   if (from) els.page.animate([{ clipPath: from }, { clipPath: 'inset(0 0 0 0 round 0px)' }], { duration: 380, easing: EASE });
 }
@@ -288,7 +415,7 @@ function closePage() {
   const to = tileClip(v);
   open = '';
   render();
-  els.stack.querySelector(`[data-open="${v}"]`)?.focus({ preventScroll: true });
+  document.querySelector(`[data-open="${v}"]`)?.focus({ preventScroll: true, focusVisible: false });
   if (!to) return;
   els.page.hidden = false;
   els.page.animate([{ clipPath: 'inset(0 0 0 0 round 0px)' }, { clipPath: to }], { duration: 280, easing: EASE })
@@ -417,6 +544,13 @@ els.page.addEventListener('click', (e) => {
   if ('back' in d) return closePage();
   if ('add' in d) return openForm(null);
   if (d.w) return showWine(wines.find((x) => x.id === d.w));
+  if (d.dc) {
+    drinkColor = d.dc === drinkColor ? '' : d.dc;
+    render();
+    els.page.querySelector('.scroller').scrollTop = 0;
+    els.page.querySelector(`[data-dc="${d.dc}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   if (d.next) { open = d.next; filter = 'all'; }
   else if (d.f) filter = d.f;
   render();
@@ -944,7 +1078,11 @@ $('#wish-btn').addEventListener('click', () => {
   goTo('souhaits');
   els.wishes.scrollTop = 0;
 });
-els.counts.addEventListener('click', (e) => { if (e.target.closest('[data-wish-add]')) openForm(null, 'wish'); });
+els.counts.addEventListener('click', (e) => {
+  const d = e.target.closest('button')?.dataset;
+  if (d?.open) openPage(d.open);
+  else if (d && 'wishAdd' in d) openForm(null, 'wish');
+});
 els.wishes.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -1179,7 +1317,7 @@ function setFormMode(mode) {
   const isNew = !f.elements.id.value;
   $('#form-title').textContent = mode === 'buy' ? 'Il entre en cave'
     : !isNew ? (mode === 'wish' ? 'Modifier le souhait' : 'Modifier le vin')
-    : mode === 'wish' ? 'Noter un vin' : open ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
+    : mode === 'wish' ? 'Noter un vin' : openColor() ? `Ajouter ${COLOR_INFO[open].a}` : 'Ajouter un vin';
   $('#price-label').textContent = mode === 'wish' ? 'Prix vu (€)' : 'Prix / quille (€)';
   $('#delete-btn').hidden = isNew || mode === 'buy';
   f.querySelector('[type=submit]').textContent = mode === 'buy' ? 'Mettre en cave' : 'Enregistrer';
@@ -1190,7 +1328,7 @@ function openForm(w, mode = 'cave') {
   f.reset();
   $('#form-error').hidden = true;
   f.elements.id.value = w ? w.id : '';
-  f.elements.color.value = (view === 'souhaits' ? wishColor : open) || 'rouge';
+  f.elements.color.value = (view === 'souhaits' ? wishColor : openColor()) || 'rouge';
   if (w) {
     for (const k of [...TEXT_FIELDS, ...NUM_FIELDS]) if (w[k] != null) f.elements[k].value = w[k];
   }
