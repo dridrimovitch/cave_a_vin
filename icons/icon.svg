@@ -1,5 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#6b1d2a"/>
-  <path d="M176 112h160c0 0 16 88-8 140-14 30-42 44-56 48v92h52v28H188v-28h52v-92c-14-4-42-18-56-48-24-52-8-140-8-140z" fill="#faf7f5"/>
-  <path d="M186 180h140c-2 26-7 52-14 66-12 26-38 38-56 38s-44-12-56-38c-7-14-12-40-14-66z" fill="#b8344a"/>
+  <rect width="512" height="512" fill="#7D2233"/>
+  <rect x="0" y="150" width="512" height="520" rx="70" fill="#DCD79E"/>
+  <rect x="0" y="270" width="512" height="520" rx="70" fill="#ECA9A2"/>
+  <rect x="0" y="390" width="512" height="520" rx="70" fill="#D59A3A"/>
+  <path d="M226 72h60q10 0 10 10v24q0 8-6 10v58c0 34 50 48 50 108v136q0 26-26 26H198q-26 0-26-26V282c0-60 50-74 50-108v-58q-6-2-6-10V82q0-10 10-10z" fill="#2B2523" opacity=".2" transform="translate(274 266) scale(1.05) translate(-256 -258)"/>
+  <path d="M226 72h60q10 0 10 10v24q0 8-6 10v58c0 34 50 48 50 108v136q0 26-26 26H198q-26 0-26-26V282c0-60 50-74 50-108v-58q-6-2-6-10V82q0-10 10-10z" fill="#FBF3EC" transform="translate(256 258) scale(1.05) translate(-256 -258)"/>
 </svg>
