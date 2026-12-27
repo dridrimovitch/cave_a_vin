@@ -870,10 +870,8 @@ function statsValue(stock) {
 function renderStats() {
   const stock = inStock(cellar());
   const n = sum(stock);
-  els.title.innerHTML = 'La cave<br>en chiffres';
-  els.counts.innerHTML =
-    `<div><b>${n}</b><span>${quilles(n)}<br>en cave</span></div>` +
-    `<div><b>${stock.length}</b><span>${stock.length > 1 ? 'vins<br>différents' : 'vin<br>différent'}</span></div>`;
+  els.title.textContent = 'En chiffres';
+  els.counts.innerHTML = `<p><b>${n}</b> ${quilles(n)}, <b>${stock.length}</b> ${stock.length > 1 ? 'vins différents' : 'vin'}</p>`;
   const scrolled = els.stats.querySelector('.pills')?.scrollLeft || 0;
   els.stats.innerHTML = (stock.length
     ? statsAhead(stock) + statsStock(stock)

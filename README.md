@@ -19,7 +19,7 @@ Application web personnelle pour gérer sa cave à vin. Elle s'installe sur le t
 
 ## Statistiques
 
-Onglet « Stats », calculé à partir des vins et du carnet, sans donnée supplémentaire ni changement de la base :
+Onglet « Stats », calculé à partir des vins et du carnet, sans donnée supplémentaire ni changement de la base. Le total (quilles, vins différents) tient sur une ligne sous le titre ; Rammetto One est réservée au titre de la page :
 
 - **À boire, année par année** : quilles à point pour chacune des 8 prochaines années (une quille compte chaque année de sa période de garde), années sans rien à point, vins de l'année choisie. Un rond par quille, à sa couleur ; dans une grande cave, un rond vaut plusieurs quilles et la page le dit.
 - **Ce que contient la cave** : quilles en stock par couleur, région, cépage ou millésime.
