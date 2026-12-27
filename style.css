@@ -31,26 +31,17 @@ header {
   padding: max(calc(env(safe-area-inset-top) - 4px), 40px) 16px 14px 22px;
 }
 header h1 { margin: 0; font: 400 clamp(1.9rem, 8.6vw, 2.6rem)/1.05 var(--display); letter-spacing: -.01em; }
-/* Encarts du haut */
-.counts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 16px; margin-bottom: 14px; }
-.counts div {
-  background: #FFFCF7; border: 1px solid #EDE5DA; border-radius: 22px; padding: 10px 14px;
-  display: flex; align-items: center; gap: 10px; box-shadow: 0 10px 24px -12px rgba(43,37,35,.45);
-}
-.counts b { font: 400 1.5rem/1 var(--display); color: var(--wine); }
-.counts div + div b { color: var(--ok); }
-.counts span { font-size: .85rem; font-weight: 600; line-height: 1.2; }
 
-/* Partout sauf dans les stats : une simple ligne de résumé */
-.app:not([data-view=stats]) .counts { display: block; padding: 0 22px; margin-bottom: 16px; }
+/* Une simple ligne de résumé sous le titre */
+.counts { padding: 0 22px; margin-bottom: 16px; }
 .counts p { margin: 0; font-size: 1rem; }
-.counts p b { font: inherit; font-weight: 800; color: inherit; }
+.counts p b { font-weight: 800; }
 .counts p .go { color: var(--ok); }
 
-/* Carnet et souhaits : le titre tient sur une ligne */
-.app:is([data-view=carnet], [data-view=souhaits]) header { padding-bottom: 4px; }
-.app:is([data-view=carnet], [data-view=souhaits]) header h1 { font-size: 1.75rem; }
-.app:is([data-view=carnet], [data-view=souhaits]) .counts { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: 12px; }
+/* Carnet, stats et souhaits : le titre tient sur une ligne */
+.app:not([data-view=cave]) header { padding-bottom: 4px; }
+.app:not([data-view=cave]) header h1 { font-size: 1.75rem; }
+.app:not([data-view=cave]) .counts { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: 12px; }
 .app[data-view=souhaits] .counts { padding-right: 16px; margin-top: 10px; }
 
 /* Pile de tuiles */
@@ -304,7 +295,7 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 .card { background: #FFFCF7; border: 1px solid #EDE5DA; border-radius: 26px; padding: 18px 16px; margin-bottom: 12px; }
 .card > * { margin: 0; }
 .card > * + * { margin-top: 12px; }
-.card h2 { font: 400 1.25rem/1.15 var(--display); }
+.card h2 { font-size: 1.2rem; font-weight: 750; line-height: 1.2; }
 .card h3 { font-size: .98rem; font-weight: 700; margin-top: 20px; }
 .card .hint { color: var(--muted); font-size: .88rem; }
 .card .pills { margin-inline: -16px; }
@@ -346,7 +337,7 @@ legend { font-size: .82rem; color: var(--muted); padding: 0 4px; }
 .money { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .money > div { display: flex; flex-direction: column; justify-content: space-between; }
 .money dt { font-size: .88rem; color: var(--muted); }
-.money dd { margin: 2px 0 0; font: 400 1.5rem/1.15 var(--display); color: var(--wine); white-space: nowrap; }
+.money dd { margin: 2px 0 0; font-weight: 750; font-size: 1.5rem; line-height: 1.2; white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Liste de souhaits : accès en haut à droite, cartes à la couleur du vin */
